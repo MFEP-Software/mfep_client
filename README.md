@@ -147,14 +147,35 @@ standard input and standard output. You can write modules in all the Languages l
 
 ### 1. Create a source file
 
-Create one supported source file in `backend/mod/`, for example
-`backend/mod/hello.py`. The filename without its extension is the module name:
-`hello.py` is called `hello`.
+Simple modules can still be a single supported source file in `backend/mod/`,
+for example `backend/mod/hello.py`. The filename without its extension is the
+module name.
+
+For a larger module, use a directory whose name is the module name. Put its
+entry file directly in `src/`, named after the directory or `main`, and keep
+helper source files in `src/`. Other files such as device descriptions can live
+in folders such as `data/`:
+
+```text
+backend/mod/usb/
+  data/
+    data.json
+  src/
+    mod.go
+    mod_data.go
+```
+
+The kernel loads this as the `mod` module, builds or launches the entry file
+with the other source files for that language, and starts it with the module
+directory as its working directory. For example, the Go module can read
+`data/data.json` using that relative path. A folder with multiple source files
+must have an entry file named after the folder or `main`; with just one source
+file in `src/`, that file is used as the entry.
 
 For a separately installed build, modules can also be placed in a `mods/`
-directory next to the executable. Do not give two modules the same filename
-stem, even if they use different extensions. The names `log` and `update` are
-reserved for built-in actions.
+directory next to the executable. Do not give two modules the same name,
+including a source file and a directory module with the same name. The names
+`log` and `update` are reserved for built-in actions.
 
 ### 2. Implement the JSON line protocol
 

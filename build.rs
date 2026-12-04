@@ -3,6 +3,62 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::path::Path;
 
+fn is_supported_source(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .as_str(),
+        "py" | "js"
+            | "mjs"
+            | "cjs"
+            | "java"
+            | "go"
+            | "c"
+            | "cc"
+            | "cpp"
+            | "cxx"
+            | "cs"
+            | "rb"
+            | "lua"
+            | "hs"
+    )
+}
+
+fn collect_module_files(directory: &Path, files: &mut Vec<std::path::PathBuf>) {
+    println!("cargo:rerun-if-changed={}", directory.display());
+    let Ok(entries) = fs::read_dir(directory) else {
+        return;
+    };
+    let mut entries = entries.flatten().collect::<Vec<_>>();
+    entries.sort_by_key(|entry| entry.file_name());
+
+    for entry in entries {
+        let path = entry.path();
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_symlink() {
+            continue;
+        }
+        if file_type.is_dir() {
+            if matches!(entry.file_name().to_str(), Some(".git" | "target")) {
+                continue;
+            }
+            collect_module_files(&path, files);
+        } else if file_type.is_file() {
+            files.push(path);
+        }
+    }
+}
+
+fn write_embedded_file(output: &mut File, name: &str, path: &Path) {
+    println!("cargo:rerun-if-changed={}", path.display());
+    let abs_path = format!("{:?}", path.to_string_lossy().replace('\\', "/"));
+    writeln!(output, "    ({:?}, include_bytes!({})),", name, abs_path).unwrap();
+}
+
 fn main() {
     let manifest_dir = env::var("CARGO_MANIFEST_DIR").unwrap();
     let root_dir = Path::new(&manifest_dir);
@@ -53,39 +109,61 @@ fn main() {
     }
 
     writeln!(f, "pub const EMBEDDED_MODS: &[(&str, &[u8])] = &[").unwrap();
-    let source_extensions = [
-        "py", "js", "mjs", "cjs", "java", "go", "c", "cc", "cpp", "cxx", "cs", "rb", "lua", "hs",
-    ];
     if let Ok(entries) = fs::read_dir(&mod_bin_dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_file() {
-                let file_ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-                if (cfg!(windows) && file_ext == "exe")
-                    || (!cfg!(windows) && file_ext.is_empty())
-                    || matches!(file_ext, "pyd" | "jar")
-                {
-                    let file_name = format!("{:?}", path.file_name().unwrap().to_string_lossy());
-                    let abs_path = format!("{:?}", path.to_string_lossy().replace('\\', "/"));
-                    writeln!(f, "    ({}, include_bytes!({})),", file_name, abs_path).unwrap();
-                }
-            }
-        }
-    }
-    if let Ok(entries) = fs::read_dir(&mod_dir) {
-        for entry in entries.flatten() {
+        let mut entries = entries.flatten().collect::<Vec<_>>();
+        entries.sort_by_key(|entry| entry.file_name());
+        for entry in entries {
             let path = entry.path();
             if !path.is_file() {
                 continue;
             }
-            let Some(file_ext) = path.extension().and_then(|ext| ext.to_str()) else {
+            let file_ext = path.extension().and_then(|ext| ext.to_str()).unwrap_or("");
+            if (cfg!(windows) && file_ext == "exe")
+                || (!cfg!(windows) && file_ext.is_empty())
+                || matches!(file_ext, "pyd" | "jar")
+            {
+                if let Some(file_name) = path.file_name().and_then(|name| name.to_str()) {
+                    write_embedded_file(&mut f, file_name, &path);
+                }
+            }
+        }
+    }
+
+    if let Ok(entries) = fs::read_dir(&mod_dir) {
+        let mut entries = entries.flatten().collect::<Vec<_>>();
+        entries.sort_by_key(|entry| entry.file_name());
+        for entry in entries {
+            let path = entry.path();
+            if path.is_file() && is_supported_source(&path) {
+                if let Some(file_name) = path.file_name().and_then(|name| name.to_str()) {
+                    write_embedded_file(&mut f, file_name, &path);
+                }
                 continue;
-            };
-            if source_extensions.contains(&file_ext.to_ascii_lowercase().as_str()) {
-                let file_name = format!("{:?}", path.file_name().unwrap().to_string_lossy());
-                let abs_path = format!("{:?}", path.to_string_lossy().replace('\\', "/"));
-                println!("cargo:rerun-if-changed={}", path.display());
-                writeln!(f, "    ({}, include_bytes!({})),", file_name, abs_path).unwrap();
+            }
+
+            if !path.is_dir() || path.file_name().and_then(|name| name.to_str()) == Some("bin") {
+                continue;
+            }
+            let src_dir = path.join("src");
+            let has_source = fs::read_dir(&src_dir)
+                .map(|sources| {
+                    sources.flatten().any(|source| {
+                        source.path().is_file() && is_supported_source(&source.path())
+                    })
+                })
+                .unwrap_or(false);
+            if !has_source {
+                continue;
+            }
+
+            let mut module_files = Vec::new();
+            collect_module_files(&path, &mut module_files);
+            module_files.sort();
+            for file in module_files {
+                if let Ok(relative) = file.strip_prefix(&mod_dir) {
+                    let name = relative.to_string_lossy().replace('\\', "/");
+                    write_embedded_file(&mut f, &name, &file);
+                }
             }
         }
     }

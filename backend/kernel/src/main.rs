@@ -62,7 +62,24 @@ async fn main() {
 
     for (filename, bytes) in EMBEDDED_MODS {
         let dest = mod_dir.join(filename);
-        let _ = fs::write(&dest, bytes);
+        if let Some(parent) = dest.parent() {
+            if let Err(error) = fs::create_dir_all(parent) {
+                boot_logs.push(format!(
+                    "MOD COPY ERROR [{}]: {}",
+                    filename,
+                    english_io_error(&error)
+                ));
+                continue;
+            }
+        }
+        if let Err(error) = fs::write(&dest, bytes) {
+            boot_logs.push(format!(
+                "MOD COPY ERROR [{}]: {}",
+                filename,
+                english_io_error(&error)
+            ));
+            continue;
+        }
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -72,7 +89,9 @@ async fn main() {
                 let _ = fs::set_permissions(&dest, perms);
             }
         }
-        copy_external_modules(&mod_dir);
+    }
+    if let Err(error) = copy_external_modules(&mod_dir) {
+        boot_logs.push(format!("MOD COPY ERROR: {}", error));
     }
 
     let mut kernel = Kernel::new(
@@ -265,7 +284,30 @@ fn write_system_log(data_dir: &str, entries: &[String]) {
     }
 }
 
-fn copy_external_modules(destination: &Path) {
+fn copy_module_directory(source: &Path, destination: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(destination)?;
+    let mut entries = fs::read_dir(source)?.collect::<Result<Vec<_>, _>>()?;
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
+        let source_path = entry.path();
+        let destination_path = destination.join(entry.file_name());
+        let file_type = entry.file_type()?;
+        if file_type.is_symlink() {
+            continue;
+        }
+        if file_type.is_dir() {
+            if matches!(entry.file_name().to_str(), Some(".git" | "target")) {
+                continue;
+            }
+            copy_module_directory(&source_path, &destination_path)?;
+        } else if file_type.is_file() {
+            fs::copy(source_path, destination_path)?;
+        }
+    }
+    Ok(())
+}
+
+fn copy_external_modules(destination: &Path) -> Result<(), String> {
     let mut search_roots = Vec::new();
     if let Ok(cwd) = env::current_dir() {
         search_roots.push(cwd.join("backend").join("mod"));
@@ -290,22 +332,61 @@ fn copy_external_modules(destination: &Path) {
             continue;
         }
         visited.push(root.clone());
-        let Ok(entries) = fs::read_dir(root) else {
-            continue;
-        };
-        for entry in entries.flatten() {
+        let entries = fs::read_dir(&root)
+            .map_err(|error| {
+                format!(
+                    "Could not read module directory: {}",
+                    english_io_error(&error)
+                )
+            })?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| {
+                format!("Could not read module entry: {}", english_io_error(&error))
+            })?;
+        for entry in entries {
             let source = entry.path();
-            let Some(extension) = source.extension().and_then(|ext| ext.to_str()) else {
-                continue;
-            };
-            if !source.is_file() || !modules::is_supported_source_extension(extension) {
-                continue;
-            }
-            if let Some(file_name) = source.file_name() {
-                let _ = fs::copy(&source, destination.join(file_name));
+            if source.is_file() {
+                let Some(extension) = source.extension().and_then(|ext| ext.to_str()) else {
+                    continue;
+                };
+                if !modules::is_supported_source_extension(extension) {
+                    continue;
+                }
+                if let Some(file_name) = source.file_name() {
+                    fs::copy(&source, destination.join(file_name)).map_err(|error| {
+                        format!(
+                            "Could not copy module {}: {}",
+                            source.display(),
+                            english_io_error(&error)
+                        )
+                    })?;
+                }
+            } else if source.is_dir()
+                && source.file_name().and_then(|name| name.to_str()) != Some("bin")
+                && source.join("src").is_dir()
+            {
+                let module_name = source.file_name().ok_or("Invalid module directory")?;
+                let module_destination = destination.join(module_name);
+                if module_destination.exists() {
+                    fs::remove_dir_all(&module_destination).map_err(|error| {
+                        format!(
+                            "Could not replace module directory {}: {}",
+                            module_destination.display(),
+                            english_io_error(&error)
+                        )
+                    })?;
+                }
+                copy_module_directory(&source, &module_destination).map_err(|error| {
+                    format!(
+                        "Could not copy module directory {}: {}",
+                        source.display(),
+                        english_io_error(&error)
+                    )
+                })?;
             }
         }
     }
+    Ok(())
 }
 
 fn resolve_storage_paths() -> (String, String, String) {
@@ -366,5 +447,34 @@ async fn dispatch_line(kernel: &Arc<Mutex<Kernel>>, line: &str) -> (KernelRespon
                 },
             false,
          ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::copy_module_directory;
+    use std::fs;
+
+    #[test]
+    fn copies_nested_module_sources_and_data() {
+        let root = std::env::temp_dir().join(format!("mfep-module-copy-{}", std::process::id()));
+        let source = root.join("source");
+        let destination = root.join("destination");
+        fs::create_dir_all(source.join("src")).unwrap();
+        fs::create_dir_all(source.join("data")).unwrap();
+        fs::write(source.join("src").join("usb.go"), "package main").unwrap();
+        fs::write(source.join("data").join("0x0.json"), "{}").unwrap();
+
+        copy_module_directory(&source, &destination).unwrap();
+
+        assert_eq!(
+            fs::read_to_string(destination.join("src").join("usb.go")).unwrap(),
+            "package main"
+        );
+        assert_eq!(
+            fs::read_to_string(destination.join("data").join("0x0.json")).unwrap(),
+            "{}"
+        );
+        fs::remove_dir_all(root).unwrap();
     }
 }
