@@ -1,0 +1,68 @@
+{
+  "kernel": {
+    "bind_ip": "127.0.0.1",
+    "port": 19090,
+    "auto_install_python_libs": true,
+    "required_python_libs": ["requests"],
+    "default_limits": {
+      "max_ram_mb": 512.0,
+      "max_cpu_percent": 10.0,
+      "max_threads": 4,
+      "max_bandwidth_kbps": null
+    }
+  },
+  "modules": {
+    "wifi": {
+      "enabled": true,
+      "bind_ip": "127.0.0.1",
+      "port": 502,
+      "default_timeout_ms": 3000,
+      "log_requests": true,
+      "limits": {
+        "max_ram_mb": 256.0,
+        "max_cpu_percent": 10.0,
+        "max_threads": 4,
+        "max_bandwidth_kbps": null
+      }
+    },
+    "usb": {
+      "enabled": true,
+      "bind_ip": "127.0.0.1",
+      "port": 503,
+      "default_timeout_ms": 1000,
+      "log_requests": true,
+      "limits": {
+        "max_ram_mb": 256.0,
+        "max_cpu_percent": 10.0,
+        "max_threads": 2,
+        "max_bandwidth_kbps": null
+      }
+    },
+    "serial": {
+      "enabled": true,
+      "bind_ip": "127.0.0.1",
+      "port": 504,
+      "default_baud": 115200,
+      "default_timeout_ms": 300,
+      "log_requests": true,
+      "limits": {
+        "max_ram_mb": 128.0,
+        "max_cpu_percent": 10.0,
+        "max_threads": 2,
+        "max_bandwidth_kbps": null
+      }
+    },
+    "files": {
+      "enabled": true,
+      "bind_ip": "127.0.0.1",
+      "port": 505,
+      "log_requests": true,
+      "limits": {
+        "max_ram_mb": 25.0,
+        "max_cpu_percent": 10.0,
+        "max_threads": 4,
+        "max_bandwidth_kbps": null
+      }
+    }
+  }
+}

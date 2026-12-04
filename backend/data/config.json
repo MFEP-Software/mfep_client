@@ -1,0 +1,64 @@
+{
+  "kernel": {
+    "default_policy": {
+      "max_bandwidth_kbps": 1024,
+      "max_cpu_percent": 15.0,
+      "max_ram_mb": 32.0,
+      "max_threads": 1
+    },
+    "host": "127.0.0.1",
+    "port": 19090,
+    "worker_threads": 1
+  },
+  "modules": {
+    "connector": {
+      "bind_ip": "127.0.0.1",
+      "enabled": true,
+      "local_port": 506,
+      "max_cpu_percent": 10.0,
+      "max_ram_mb": 16.0,
+      "max_threads": 1
+    },
+    "files": {
+      "bind_ip": "127.0.0.1",
+      "enabled": true,
+      "local_port": 505,
+      "max_cpu_percent": 15.0,
+      "max_ram_mb": 24.0,
+      "max_threads": 1
+    },
+    "net_diag": {
+      "bind_ip": "127.0.0.1",
+      "enabled": true,
+      "local_port": 507,
+      "max_cpu_percent": 10.0,
+      "max_ram_mb": 16.0,
+      "max_threads": 1
+    },
+    "serial": {
+      "bind_ip": "127.0.0.1",
+      "enabled": true,
+      "local_port": 504,
+      "max_cpu_percent": 10.0,
+      "max_ram_mb": 16.0,
+      "max_threads": 1
+    },
+    "usb": {
+      "bind_ip": "127.0.0.1",
+      "enabled": true,
+      "local_port": 503,
+      "max_cpu_percent": 15.0,
+      "max_ram_mb": 24.0,
+      "max_threads": 1
+    },
+    "wifi": {
+      "bind_ip": "127.0.0.1",
+      "enabled": true,
+      "local_port": 502,
+      "max_bandwidth_kbps": 1024,
+      "max_cpu_percent": 15.0,
+      "max_ram_mb": 24.0,
+      "max_threads": 1
+    }
+  }
+}
