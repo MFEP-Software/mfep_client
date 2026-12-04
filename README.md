@@ -102,9 +102,9 @@ compiler must be installed on the computer that runs MFEP.
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/ruby/ruby-original.svg" width="20" height="20" alt="Ruby"> Ruby | `.rb` | Ruby |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/lua/lua-original.svg" width="20" height="20" alt="Lua"> Lua | `.lua` | Lua |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/haskell/haskell-original.svg" width="20" height="20" alt="Haskell"> Haskell | `.hs` | `runghc` |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/rust/rust-original.svg" width="20" height="20" alt="Rust"> Rust | `.rs` | `cargo` |
 
-Rust is used to implement the kernel. `.rs` files are not dynamically loaded as
-source modules.
+
 
 
 ## Build and run
