@@ -1,36 +1,249 @@
-# Writing MFEP modules
+<div align="center">
 
-MFEP loads one module per source file from `backend/mod/` (or a `mods/`
-directory next to the executable). The filename without its extension is the module name.
-Modules communicate with the kernel using newline-delimited JSON over stdin and
-stdout: read one JSON object per line and write exactly one JSON response per
-line. Send diagnostics to stderr, not stdout.
+# MFEP
 
-Supported source extensions and runtimes:
+**Modulare Fahrzeugsentwicklungsplatform**
 
-| Language | Extensions | Runtime or compiler |
+[![Stars](https://img.shields.io/github/stars/MFEP-Software/mfep_client?style=for-the-badge)](https://github.com/MFEP-Software/mfep_client/stargazers)
+[![Forks](https://img.shields.io/github/forks/MFEP-Software/mfep_client?style=for-the-badge)](https://github.com/MFEP-Software/mfep_client/forks)
+[![Issues](https://img.shields.io/github/issues/MFEP-Software/mfep_client?style=for-the-badge)](https://github.com/MFEP-Software/mfep_client/issues)
+[![Latest release](https://img.shields.io/github/v/release/MFEP-Software/mfep_client?style=for-the-badge)](https://github.com/MFEP-Software/mfep_client/releases)
+[![Release workflow](https://img.shields.io/github/actions/workflow/status/MFEP-Software/mfep_client/release.yml?style=for-the-badge&label=release%20build)](https://github.com/MFEP-Software/mfep_client/actions/workflows/release.yml)
+
+[![Top language](https://img.shields.io/github/languages/top/MFEP-Software/mfep_client)](https://github.com/MFEP-Software/mfep_client/graphs/languages)
+[![Languages](https://img.shields.io/github/languages/count/MFEP-Software/mfep_client)](https://github.com/MFEP-Software/mfep_client/graphs/languages)
+[![Last commit](https://img.shields.io/github/last-commit/MFEP-Software/mfep_client)](https://github.com/MFEP-Software/mfep_client/commits/main)
+[![Repository views](https://visitor-badge.laobi.icu/badge?page_id=MFEP-Software.mfep_client&left_text=README%20views)](https://github.com/MFEP-Software/mfep_client)
+
+[Commit activity](https://github.com/MFEP-Software/mfep_client/graphs/commit-activity) ·
+[Language breakdown](https://github.com/MFEP-Software/mfep_client/graphs/languages) ·
+[Traffic and views](https://github.com/MFEP-Software/mfep_client/graphs/traffic) ·
+[Releases and updates](https://github.com/MFEP-Software/mfep_client/releases)
+
+
+## Contents
+
+- [Overview](#overview)
+- [Capabilities](#capabilities)
+- [Supported module languages](#supported-module-languages)
+- [Build and run](#build-and-run)
+- [Write your own module](#write-your-own-module)
+- [Kernel requests](#kernel-requests)
+- [Configuration and built-ins](#configuration-and-built-ins)
+- [Releases and updates](#releases-and-updates)
+- [Contributing and support](#contributing-and-support)
+- [License](#license)
+
+## Overview
+
+MFEP is a modular vehicle-system project. It makes building vehicle easy do to its very modular architecture in Hardware and Software.
+
+## Capabilities
+
+- Standard modules are: Wi-Fi, USB, serial devices, files, connectors, and
+  network diagnostics.
+- custom module support in 10 programming languages
+- Windows and Linux x86_64 support
+
+## Supported module languages
+
+MFEP recognizes these source-file extensions. The corresponding runtime or
+compiler must be installed on the computer that runs MFEP.
+
+| Language | Source extensions | Runtime or compiler |
 | --- | --- | --- |
-| Python | `.py` | `python` / `python3` |
-| JavaScript | `.js`, `.mjs`, `.cjs` | Node.js |
-| Java | `.java` | Java 11+ source-file mode |
-| Go | `.go` | Go toolchain |
-| C | `.c` | GCC |
-| C++ | `.cc`, `.cpp`, `.cxx` | G++ |
-| C# | `.cs` | .NET 8 SDK |
-| Ruby | `.rb` | Ruby |
-| Lua | `.lua` | Lua |
-| Haskell | `.hs` | `runghc` |
-
-The kernel sends `{"cmd":"__health__"}` during startup. Respond with a JSON
-object such as `{"status":"ready","module":"example"}`. Subsequent requests are
-available to the selected module in the Plugins tab or through the Python
-frontend's `KernelBridge.send(module_name, payload)` method.
-
-Module names must be unique regardless of extension. `log` and `update` are
-reserved for built-in modules. The source file and its required language
-runtime/compiler must be available on the machine running MFEP. C# modules are
-built as standalone .NET 8 projects on startup; C and C++ modules are compiled
-into `backend/data/mod_build/`.
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/python/python-original.svg" width="20" height="20" alt="Python"> Python | `.py` | `python` on Windows, `python3` on Linux |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/javascript/javascript-original.svg" width="20" height="20" alt="JavaScript"> JavaScript | `.js`, `.mjs`, `.cjs` | Node.js |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/java/java-original.svg" width="20" height="20" alt="Java"> Java | `.java` | Java 11+ |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/go/go-original.svg" width="20" height="20" alt="Go"> Go | `.go` | Go toolchain |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/c/c-original.svg" width="20" height="20" alt="C"> C | `.c` | GCC |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/cplusplus/cplusplus-original.svg" width="20" height="20" alt="C++"> C++ | `.cc`, `.cpp`, `.cxx` | G++ |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/csharp/csharp-original.svg" width="20" height="20" alt="C#"> C# | `.cs` | .NET 8 SDK |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/ruby/ruby-original.svg" width="20" height="20" alt="Ruby"> Ruby | `.rb` | Ruby |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/lua/lua-original.svg" width="20" height="20" alt="Lua"> Lua | `.lua` | Lua |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/haskell/haskell-original.svg" width="20" height="20" alt="Haskell"> Haskell | `.hs` | `runghc` |
 
 
-### This readme is ai-generated
+## Build and run
+
+### Requirements
+
+- Windows or Linux operating system (Macos will not get support)
+- Rust Programming Language
+- Programming Language of all the Plugins that are used.
+
+### Build
+
+Run these commands from the repository root:
+
+```sh
+cargo build --release
+cargo build --release --bin mfep_sys
+```
+
+Run the test suite with:
+
+```sh
+cargo test --all-targets
+```
+
+### Run the kernel in headless mode
+
+```sh
+cargo run --release --bin mfep_sys -- --headless
+```
+
+Headless mode reads one JSON request per line from standard input and writes one
+JSON response per line to standard output. The TCP server also listens on
+`127.0.0.1:19090` by default; its host and port are configurable.
+
+## Write your own module
+
+The kernel launches each module as a subprocess and communicates through its
+standard input and standard output. You can write modules in all the Languages listed above [Supported module languages](#supported-module-languages)
+
+### 1. Create a source file
+
+Create one supported source file in `backend/mod/`, for example
+`backend/mod/hello.py`. The filename without its extension is the module name:
+`hello.py` is called `hello`.
+
+For a separately installed build, modules can also be placed in a `mods/`
+directory next to the executable. Do not give two modules the same filename
+stem, even if they use different extensions. The names `log` and `update` are
+reserved for built-in actions.
+
+### 2. Implement the JSON line protocol
+
+The kernel sends one JSON object followed by a newline and expects exactly one
+JSON response followed by a newline. At startup, the first request is:
+
+```json
+{"cmd":"__health__"}
+```
+
+Return a JSON object to confirm readiness, for example:
+
+```json
+{"status":"ready","module":"hello"}
+```
+
+Here is a minimal Python module that handles the health check and a `greet`
+command:
+
+```python
+import json
+import sys
+
+for line in sys.stdin:
+    request = json.loads(line)
+    command = request.get("cmd")
+
+    if command == "__health__":
+        response = {"status": "ready", "module": "hello"}
+    elif command == "greet":
+        name = request.get("name", "world")
+        response = {"message": f"Hello, {name}!"}
+    else:
+        response = {"error": f"Unsupported command: {command}"}
+
+    sys.stdout.write(json.dumps(response) + "\n")
+    sys.stdout.flush()
+```
+
+The same protocol applies in every supported language:
+
+1. Read a complete line from standard input.
+2. Parse that line as a JSON object.
+3. Handle the request and produce a JSON object.
+4. Write exactly one JSON line to standard output and flush it.
+
+Do not print banners, debug text, or compiler output to standard output; any
+extra output can be mistaken for a protocol response. Return errors as JSON
+objects. The kernel does not forward module standard-error output, so do not
+rely on it for diagnostics.
+
+### 3. Install the required runtime
+
+Install the runtime or compiler listed for the module's language and make sure
+its executable is available on `PATH`. MFEP starts the relevant runtime when it
+boots the module. C and C++ sources are compiled on startup; C# sources are
+built with the .NET 8 SDK.
+
+### 4. Build and verify
+
+Build and start MFEP. During startup, the kernel sends the health request. A
+module is considered verified if it starts and returns a JSON response within
+the health-check timeout. Check the kernel's module list and boot log if it
+does not appear or fails verification.
+
+### 5. Send a request to the module
+
+Module requests use the module name as the request action, and the command data
+as the payload. For example, to call `hello.py`:
+
+```json
+{"action":"hello","payload":{"cmd":"greet","name":"Ada"}}
+```
+
+The response is a kernel response whose `data` field contains the JSON object
+returned by the module.
+
+## Kernel requests
+
+Each kernel request is a JSON object with an `action` and a `payload`. For
+example, list loaded modules with:
+
+```json
+{"action":"kernel_modules","payload":{}}
+```
+
+Built-in actions include:
+
+| Action | Example payload | Purpose |
+| --- | --- | --- |
+| `kernel_ready` | `{}` | Report kernel readiness and active modules |
+| `kernel_modules` | `{}` | List loaded modules |
+| `kernel_stats` | `{}` | Read application resource metrics |
+| `log` | `{"cmd":"write","message":"Started"}` | Write, read, export, or clear application logs |
+| `update` | `{"cmd":"check"}` | Check, stage, or restart into a GitHub release update |
+
+Custom module actions use the module filename stem, such as `hello`. `log` and
+`update` are built into the kernel and cannot be overridden by a source module.
+
+## Configuration and built-ins
+
+On first start, MFEP creates `config.json` in its resolved data directory (in a
+source checkout, this is `backend/data/config.json`). It contains the kernel
+host and port plus module enablement and resource-policy settings. A module's
+configuration is also provided to its process in the `MOD_CONFIG` environment
+variable. Other useful environment variables are `MOD_NAME`, `MFEP_CACHE_DIR`,
+and `MFEP_DATA_DIR`.
+
+Application logs are stored in `application.log` under the data directory.
+The `log` action supports `write`, `read`, `export`, and `clear`.
+
+The `update` action checks the project's GitHub version and release assets. When
+a compatible release is available, the updater verifies its SHA-256 checksum,
+stages the executable, and schedules replacement after the running process
+closes.
+
+## Contributing and support
+
+Issues and pull requests are welcome:
+
+- [Report a bug or request a feature](https://github.com/MFEP-Software/mfep_client/issues/new/choose)
+- [Browse open issues](https://github.com/MFEP-Software/mfep_client/issues)
+- [Open a pull request](https://github.com/MFEP-Software/mfep_client/compare)
+
+For a useful bug report, include your operating system, the module language and
+runtime version, the relevant kernel log output, and a minimal reproduction.
+Never include credentials, tokens, or other secrets.
+
+
+## License
+
+This Projekt is licensed under CC-BY-NC-ND 4.0
+
+## Disclaimed
+This Readme is partly Ai - Generated
