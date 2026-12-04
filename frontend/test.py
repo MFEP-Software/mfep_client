@@ -4,6 +4,7 @@ import json
 import socket
 import threading
 import subprocess
+import webbrowser
 
 from PyQt6.QtWidgets import (
     QApplication,
@@ -26,6 +27,7 @@ from PyQt6.QtWidgets import (
     QDoubleSpinBox,
     QComboBox,
     QCheckBox,
+    QMessageBox,
 )
 from PyQt6.QtCore import Qt, QTimer, QObject, QRunnable, QThreadPool, pyqtSignal
 
@@ -188,32 +190,43 @@ class KernelBridge:
 
 class RequestSignals(QObject):
     finished = pyqtSignal(object)
+    display_result = pyqtSignal(object, object, object)
 
 
 class KernelRequest(QRunnable):
-    def __init__(self, bridge, action, payload=None):
+    def __init__(self, bridge, action, payload=None, target_widget=None, on_result=None):
         super().__init__()
         self.bridge = bridge
         self.action = action
         self.payload = payload
+        self.target_widget = target_widget
+        self.on_result = on_result
         self.signals = RequestSignals()
 
     def run(self):
-        self.signals.finished.emit(
-            self.bridge.send(self.action, self.payload)
-        )
+        response = self.bridge.send(self.action, self.payload)
+        if self.target_widget is None:
+            self.signals.finished.emit(response)
+        else:
+            self.signals.display_result.emit(
+                response,
+                self.target_widget,
+                self.on_result,
+            )
 
 
 class MfepMainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("MFEP_SYS // Kernel & Hardware Control Center")
+        self.setWindowTitle("MFEP")
         self.setMinimumSize(980, 620)
         self.resize(1180, 760)
         self.kernel = KernelBridge()
         self.kernel.ensure_backend_running()
         self.request_pool = QThreadPool.globalInstance()
         self.telemetry_inflight = False
+        self.update_toast_shown_version = None
+        self.update_toast = None
 
         central = QWidget()
         self.setCentralWidget(central)
@@ -226,9 +239,12 @@ class MfepMainWindow(QMainWindow):
         self.lbl_status = QLabel("STATUS: CONNECTING...")
         self.lbl_status.setStyleSheet("font-weight: bold; color: #f59e0b; font-size: 14px;")
         self.lbl_status.setMinimumWidth(180)
-        self.lbl_sys_metrics = QLabel("CPU: --% | RAM: -- / -- MB | NET RX/TX: -- / --")
+        self.lbl_sys_metrics = QLabel("APP CPU: --% | APP RAM: -- MB | PROCESSES: --")
         self.lbl_sys_metrics.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
+        self.btn_update_available = QPushButton("Update Available")
+        self.btn_update_available.setVisible(False)
+        self.btn_update_available.clicked.connect(self.show_update_prompt)
         btn_reconnect = QPushButton("Reconnect")
         btn_reconnect.clicked.connect(self.reconnect_kernel)
         btn_reload_all = QPushButton("Reload All Mods")
@@ -240,6 +256,7 @@ class MfepMainWindow(QMainWindow):
         top_bar.addWidget(self.lbl_status)
         top_bar.addStretch()
         top_bar.addWidget(self.lbl_sys_metrics)
+        top_bar.addWidget(self.btn_update_available)
         top_bar.addWidget(btn_reconnect)
         top_bar.addWidget(btn_reload_all)
         top_bar.addWidget(btn_shutdown)
@@ -254,11 +271,15 @@ class MfepMainWindow(QMainWindow):
         self.init_serial_tab()
         self.init_files_tab()
         self.init_config_tab()
+        self.init_plugins_tab()
+        self.init_logs_tab()
+        self.init_updates_tab()
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh_telemetry)
         self.timer.start(3000)
         self.refresh_telemetry()
+        QTimer.singleShot(1800, self.check_for_updates)
 
     def init_dashboard_tab(self):
         tab = QWidget()
@@ -618,6 +639,272 @@ class MfepMainWindow(QMainWindow):
         layout.addWidget(self.cfg_output, 1)
         self.tabs.addTab(tab, "Config & Diagnostics")
 
+    def init_plugins_tab(self):
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(8)
+
+        controls = QHBoxLayout()
+        self.plugin_selector = QComboBox()
+        self.plugin_selector.addItems(
+            ["wifi", "usb", "serial", "files", "connector", "net_diag", "log", "update"]
+        )
+        self.plugin_payload = QTextEdit()
+        self.plugin_payload.setPlainText("{}")
+        self.plugin_payload.setMaximumHeight(120)
+        btn_send = QPushButton("Send JSON Request")
+        btn_send.clicked.connect(self.send_plugin_request)
+        controls.addWidget(QLabel("Module:"))
+        controls.addWidget(self.plugin_selector, 1)
+        controls.addWidget(btn_send)
+        layout.addLayout(controls)
+        layout.addWidget(QLabel("Request payload (JSON):"))
+        layout.addWidget(self.plugin_payload)
+        layout.addWidget(QLabel("Response:"))
+        self.plugin_output = QTextEdit()
+        self.plugin_output.setReadOnly(True)
+        layout.addWidget(self.plugin_output, 1)
+        self.tabs.addTab(tab, "Plugins")
+
+    def init_logs_tab(self):
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(8)
+
+        form = QFormLayout()
+        self.log_level = QComboBox()
+        self.log_level.addItems(["INFO", "DEBUG", "WARN", "ERROR"])
+        self.log_message = QLineEdit()
+        self.log_message.setPlaceholderText("Enter a message to add to the application log")
+        self.log_limit = QSpinBox()
+        self.log_limit.setRange(1, 1000)
+        self.log_limit.setValue(100)
+        form.addRow("Level:", self.log_level)
+        form.addRow("Message:", self.log_message)
+        form.addRow("Entries to load:", self.log_limit)
+        layout.addLayout(form)
+
+        buttons = QHBoxLayout()
+        btn_write = QPushButton("Write Entry")
+        btn_write.clicked.connect(self.write_log_entry)
+        btn_read = QPushButton("Load Recent Logs")
+        btn_read.clicked.connect(self.read_logs)
+        btn_clear = QPushButton("Clear Log")
+        btn_clear.setObjectName("danger")
+        btn_clear.clicked.connect(self.clear_logs)
+        buttons.addWidget(btn_write)
+        buttons.addWidget(btn_read)
+        buttons.addWidget(btn_clear)
+        buttons.addStretch()
+        layout.addLayout(buttons)
+        self.log_output = QTextEdit()
+        self.log_output.setReadOnly(True)
+        layout.addWidget(self.log_output, 1)
+        self.tabs.addTab(tab, "Logs")
+
+    def init_updates_tab(self):
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(8)
+
+        self.update_status = QLabel("Checking GitHub for a newer release is safe and does not restart the app.")
+        self.update_status.setWordWrap(True)
+        controls = QHBoxLayout()
+        btn_check = QPushButton("Check for Updates")
+        btn_check.clicked.connect(self.check_for_updates)
+        self.btn_install_update = QPushButton("Download Update")
+        self.btn_install_update.setEnabled(False)
+        self.btn_install_update.clicked.connect(self.install_update)
+        controls.addWidget(btn_check)
+        controls.addWidget(self.btn_install_update)
+        controls.addStretch()
+        layout.addWidget(self.update_status)
+        layout.addLayout(controls)
+        self.update_output = QTextEdit()
+        self.update_output.setReadOnly(True)
+        layout.addWidget(self.update_output, 1)
+        self.tabs.addTab(tab, "Updates")
+
+    def send_plugin_request(self):
+        try:
+            payload = json.loads(self.plugin_payload.toPlainText() or "{}")
+        except json.JSONDecodeError as error:
+            QMessageBox.warning(self, "Invalid JSON", str(error))
+            return
+        if not isinstance(payload, dict):
+            QMessageBox.warning(self, "Invalid JSON", "The request payload must be a JSON object.")
+            return
+        self.run_mod_out(
+            self.plugin_selector.currentText(),
+            payload,
+            self.plugin_output,
+        )
+
+    def write_log_entry(self):
+        message = self.log_message.text().strip()
+        if not message:
+            QMessageBox.information(self, "Log message required", "Enter a message to write.")
+            return
+        self.run_mod_out(
+            "log",
+            {"cmd": "write", "level": self.log_level.currentText(), "message": message},
+            self.log_output,
+            lambda response: self.log_message.clear()
+            if response.get("status") == "ok"
+            else None,
+        )
+
+    def read_logs(self):
+        self.run_mod_out(
+            "log",
+            {"cmd": "read", "limit": self.log_limit.value()},
+            self.log_output,
+        )
+
+    def clear_logs(self):
+        answer = QMessageBox.question(
+            self,
+            "Clear application log",
+            "Delete all entries from the application log?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self.run_mod_out("log", {"cmd": "clear"}, self.log_output)
+
+    def check_for_updates(self):
+        self.run_mod_out(
+            "update",
+            {"cmd": "check"},
+            self.update_output,
+            self.apply_update_check,
+        )
+
+    def apply_update_check(self, response):
+        if response.get("status") != "ok":
+            error = response.get("data", {}).get("error", "Update check failed.")
+            self.update_status.setText(error)
+            self.btn_install_update.setEnabled(False)
+            return
+        data = response.get("data", {})
+        self.update_info = data
+        self.update_status.setText(data.get("message", "Update status is unavailable."))
+        installable = bool(data.get("installable"))
+        self.btn_install_update.setEnabled(installable)
+        update_available = bool(data.get("update_available"))
+        self.btn_update_available.setVisible(update_available)
+        self.btn_update_available.setText(
+            "Update Available" if installable else "View Update"
+        )
+        if update_available:
+            self.statusBar().showMessage(data.get("message", "A newer version is available."), 12000)
+            version = data.get("latest_version")
+            if version != self.update_toast_shown_version:
+                self.update_toast_shown_version = version
+                self.show_update_toast(data.get("message", "A newer version is available."))
+
+    def show_update_toast(self, message):
+        toast = QMessageBox(self)
+        toast.setWindowTitle("MFEP update available")
+        toast.setText(message)
+        toast.setIcon(QMessageBox.Icon.Information)
+        toast.setModal(False)
+        action_label = "Download and Install" if self.update_info.get("installable") else "View Release"
+        toast.addButton(action_label, QMessageBox.ButtonRole.AcceptRole)
+        toast.addButton("Later", QMessageBox.ButtonRole.RejectRole)
+        toast.buttonClicked.connect(self.handle_update_toast_action)
+        self.update_toast = toast
+        toast.show()
+
+    def handle_update_toast_action(self, button):
+        if self.update_toast is None:
+            return
+        action_button = self.update_toast.buttons()[0]
+        if button == action_button:
+            if self.update_info.get("installable"):
+                self.install_update()
+            else:
+                release_url = self.update_info.get(
+                    "release_url",
+                    "https://github.com/MFEP-Software/mfep_client/releases/latest",
+                )
+                webbrowser.open(release_url)
+        self.update_toast.close()
+        self.update_toast = None
+
+    def show_update_prompt(self):
+        info = getattr(self, "update_info", {})
+        version = info.get("latest_version", "a newer version")
+        if info.get("installable"):
+            answer = QMessageBox.question(
+                self,
+                "MFEP update available",
+                f"Version {version} is ready. Download it and restart MFEP to install?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes,
+            )
+            if answer == QMessageBox.StandardButton.Yes:
+                self.install_update()
+        else:
+            release_url = info.get(
+                "release_url",
+                "https://github.com/MFEP-Software/mfep_client/releases/latest",
+            )
+            webbrowser.open(release_url)
+
+    def install_update(self):
+        self.update_status.setText("Downloading the update to a staging file...")
+        self.run_mod_out(
+            "update",
+            {"cmd": "install"},
+            self.update_output,
+            self.apply_update_download,
+        )
+
+    def apply_update_download(self, response):
+        data = response.get("data", {})
+        if response.get("status") != "ok" or not data.get("staged"):
+            self.update_status.setText(
+                data.get("error", data.get("message", "The update could not be staged."))
+            )
+            return
+        self.update_status.setText(data.get("message", "Update downloaded and ready."))
+        answer = QMessageBox.question(
+            self,
+            "Restart to install",
+            "The update is downloaded. Restart MFEP now to install it?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self.run_mod_out(
+                "update",
+                {"cmd": "restart"},
+                self.update_output,
+                self.restart_for_update,
+            )
+
+    def restart_for_update(self, response):
+        if response.get("status") != "ok" or not response.get("data", {}).get("scheduled"):
+            self.update_status.setText(
+                response.get("data", {}).get("error", "Could not schedule the update restart.")
+            )
+            return
+        request = KernelRequest(self.kernel, "kernel_shutdown")
+        request.signals.finished.connect(self.finish_update_shutdown)
+        self.request_pool.start(request)
+
+    def finish_update_shutdown(self, response):
+        if response.get("status") == "ok":
+            QTimer.singleShot(500, QApplication.quit)
+        else:
+            self.update_status.setText(
+                response.get("data", {}).get("error", "Could not shut down MFEP safely.")
+            )
+
     def refresh_telemetry(self):
         if self.telemetry_inflight:
             return
@@ -641,16 +928,21 @@ class MfepMainWindow(QMainWindow):
         )
         data = res.get("data", {})
         sys_info = data.get("system", {})
+        client_info = data.get("client", {})
         self.lbl_sys_metrics.setText(
             f"OS: {sys_info.get('os', '?').upper()} | "
-            f"CPU: {sys_info.get('global_cpu_percent', 0):.1f}% | "
-            f"RAM: {sys_info.get('used_ram_mb', 0)} / "
-            f"{sys_info.get('total_ram_mb', 0)} MB | "
-            f"NET RX/TX: {sys_info.get('network_rx_bytes', 0)} / "
-            f"{sys_info.get('network_tx_bytes', 0)} B"
+            f"APP CPU: {client_info.get('cpu_percent', 0):.1f}% | "
+            f"APP RAM: {client_info.get('ram_mb', 0):.1f} MB | "
+            f"PROCESSES: {client_info.get('processes', 0)}"
         )
 
         mods = data.get("modules", {})
+        plugin_names = sorted(set(mods) | {"log", "update"})
+        selected_plugin = self.plugin_selector.currentText()
+        self.plugin_selector.clear()
+        self.plugin_selector.addItems(plugin_names)
+        if selected_plugin in plugin_names:
+            self.plugin_selector.setCurrentText(selected_plugin)
         self.mod_table.setRowCount(len(mods))
         for row, (name, mod) in enumerate(sorted(mods.items())):
             self.mod_table.setItem(row, 0, QTableWidgetItem(name))
@@ -685,12 +977,27 @@ class MfepMainWindow(QMainWindow):
         self.dash_console.setPlainText(json.dumps(res, indent=2))
         self.refresh_telemetry()
 
-    def run_mod_out(self, mod_name: str, payload: dict, target_widget: QTextEdit):
-        request = KernelRequest(self.kernel, mod_name, payload)
-        request.signals.finished.connect(
-            lambda res: target_widget.setPlainText(json.dumps(res, indent=2))
+    def run_mod_out(
+        self,
+        mod_name: str,
+        payload: dict,
+        target_widget: QTextEdit,
+        on_result=None,
+    ):
+        request = KernelRequest(
+            self.kernel,
+            mod_name,
+            payload,
+            target_widget,
+            on_result,
         )
+        request.signals.display_result.connect(self.display_mod_result)
         self.request_pool.start(request)
+
+    def display_mod_result(self, response, target_widget, on_result):
+        target_widget.setPlainText(json.dumps(response, indent=2))
+        if on_result:
+            on_result(response)
 
     def wifi_ping(self):
         self.run_mod_out(
@@ -768,11 +1075,7 @@ class MfepMainWindow(QMainWindow):
         )
 
     def load_config_view(self):
-        request = KernelRequest(self.kernel, "kernel_get_config")
-        request.signals.finished.connect(
-            lambda res: self.cfg_output.setPlainText(json.dumps(res, indent=2))
-        )
-        self.request_pool.start(request)
+        self.run_mod_out("kernel_get_config", {}, self.cfg_output)
 
     def reconnect_kernel(self):
         request = KernelRequest(self.kernel, "kernel_stats")
