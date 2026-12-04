@@ -23,16 +23,16 @@
 
 ## Contents
 
-- [Overview](#overview)
-- [Capabilities](#capabilities)
-- [Supported module languages](#supported-module-languages)
-- [Build and run](#build-and-run)
-- [Write your own module](#write-your-own-module)
-- [Kernel requests](#kernel-requests)
-- [Configuration and built-ins](#configuration-and-built-ins)
-- [Releases and updates](#releases-and-updates)
-- [Contributing and support](#contributing-and-support)
-- [License](#license)
+ [Overview](#overview)
+ [Capabilities](#capabilities)
+ [Supported module languages](#supported-module-languages)
+ [Build and run](#build-and-run)
+ [Write your own module](#write-your-own-module)
+ [Kernel requests](#kernel-requests)
+ [Configuration and built-ins](#configuration-and-built-ins)
+ [Releases and updates](#releases-and-updates)
+ [Contributing and support](#contributing-and-support)
+ [License](#license)
 
 ## Overview
 
@@ -62,6 +62,7 @@ compiler must be installed on the computer that runs MFEP.
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/ruby/ruby-original.svg" width="20" height="20" alt="Ruby"> Ruby | `.rb` | Ruby |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/lua/lua-original.svg" width="20" height="20" alt="Lua"> Lua | `.lua` | Lua |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/haskell/haskell-original.svg" width="20" height="20" alt="Haskell"> Haskell | `.hs` | `runghc` |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/rust/rust-original.svg" width="20" height="20" alt="Rust"> Rust | `.rs` | `cargo`|
 
 
 ## Build and run
