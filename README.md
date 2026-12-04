@@ -25,7 +25,7 @@
 ## Project source-language share
 
 <details>
-<summary>Show language graphs</summary>
+<summary>Language Data</summary>
 
 The graph is regenerated on pushes to `main` and weekly from GitHub's detected
 source-code byte counts. It lists every supported module language plus Rust,
