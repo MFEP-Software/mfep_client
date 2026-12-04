@@ -16,6 +16,7 @@ fn main() {
     let _ = fs::create_dir_all(root_dir.join("backend").join("data"));
 
     println!("cargo:rerun-if-changed={}", mod_dir.display());
+    println!("cargo:rerun-if-changed={}", mod_bin_dir.display());
     println!("cargo:rerun-if-changed={}", frontend_dir.display());
 
     let out_dir = env::var("OUT_DIR").unwrap();
@@ -25,6 +26,7 @@ fn main() {
     for addon in ["wifi", "usb", "serial", "files", "connector", "net_diag"] {
         let bin_name = format!("{}{}", addon, ext);
         let built = target_profile_dir.join(&bin_name);
+        println!("cargo:rerun-if-changed={}", built.display());
         if built.exists() {
             let _ = fs::copy(&built, mod_bin_dir.join(&bin_name));
         }
@@ -33,7 +35,11 @@ fn main() {
     let bundle_path = Path::new(&out_dir).join("embedded_bundle.rs");
     let mut f = File::create(&bundle_path).unwrap();
 
-    let client_py = frontend_dir.join("client.py");
+    let client_py = if frontend_dir.join("client.py").exists() {
+        frontend_dir.join("client.py")
+    } else {
+        frontend_dir.join("test.py")
+    };
     let client_py_str = client_py.to_string_lossy().replace('\\', "/");
     if client_py.exists() {
         writeln!(
@@ -47,21 +53,39 @@ fn main() {
     }
 
     writeln!(f, "pub const EMBEDDED_MODS: &[(&str, &[u8])] = &[").unwrap();
+    let source_extensions = [
+        "py", "js", "mjs", "cjs", "java", "go", "c", "cc", "cpp", "cxx", "cs", "rb", "lua", "hs",
+    ];
     if let Ok(entries) = fs::read_dir(&mod_bin_dir) {
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_file() {
                 let file_ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-                if matches!(file_ext, "exe" | "py" | "go" | "ts" | "jar" | "js" | "java" | "c" | "cpp" | "rs" | "sh" | "bat") {
-                    let file_name = path.file_name().unwrap().to_string_lossy();
-                    let abs_path = path.to_string_lossy().replace('\\', "/");
-                    writeln!(
-                        f,
-                        "    (\"{}\", include_bytes!(\"{}\")),",
-                        file_name, abs_path
-                    )
-                    .unwrap();
+                if (cfg!(windows) && file_ext == "exe")
+                    || (!cfg!(windows) && file_ext.is_empty())
+                    || matches!(file_ext, "pyd" | "jar")
+                {
+                    let file_name = format!("{:?}", path.file_name().unwrap().to_string_lossy());
+                    let abs_path = format!("{:?}", path.to_string_lossy().replace('\\', "/"));
+                    writeln!(f, "    ({}, include_bytes!({})),", file_name, abs_path).unwrap();
                 }
+            }
+        }
+    }
+    if let Ok(entries) = fs::read_dir(&mod_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let Some(file_ext) = path.extension().and_then(|ext| ext.to_str()) else {
+                continue;
+            };
+            if source_extensions.contains(&file_ext.to_ascii_lowercase().as_str()) {
+                let file_name = format!("{:?}", path.file_name().unwrap().to_string_lossy());
+                let abs_path = format!("{:?}", path.to_string_lossy().replace('\\', "/"));
+                println!("cargo:rerun-if-changed={}", path.display());
+                writeln!(f, "    ({}, include_bytes!({})),", file_name, abs_path).unwrap();
             }
         }
     }

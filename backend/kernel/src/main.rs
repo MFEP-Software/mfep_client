@@ -1,5 +1,9 @@
 mod kernel;
+#[path = "../../mod/log.rs"]
+mod log;
 mod modules;
+#[path = "../../mod/update.rs"]
+mod update;
 
 include!(concat!(env!("OUT_DIR"), "/embedded_bundle.rs"));
 
@@ -68,6 +72,7 @@ async fn main() {
                 let _ = fs::set_permissions(&dest, perms);
             }
         }
+        copy_external_modules(&mod_dir);
     }
 
     let mut kernel = Kernel::new(
@@ -162,6 +167,7 @@ async fn main() {
                 .spawn()
                 .expect("Failed to launch Python client");
 
+            shared_kernel.lock().await.ui_pid = Some(py_child.id());
             let _ = py_child.wait();
             let mut k = shared_kernel.lock().await;
             k.module_manager.shutdown_all().await;
@@ -256,6 +262,49 @@ fn write_system_log(data_dir: &str, entries: &[String]) {
             let _ = writeln!(file, "{}", line);
         }
         let _ = writeln!(file, "----------------------------------------");
+    }
+}
+
+fn copy_external_modules(destination: &Path) {
+    let mut search_roots = Vec::new();
+    if let Ok(cwd) = env::current_dir() {
+        search_roots.push(cwd.join("backend").join("mod"));
+    }
+    if let Ok(exe) = env::current_exe() {
+        if let Some(profile_dir) = exe.parent() {
+            if let Some(target_dir) = profile_dir.parent() {
+                if let Some(root_dir) = target_dir.parent() {
+                    search_roots.push(root_dir.join("backend").join("mod"));
+                }
+            }
+            search_roots.push(profile_dir.join("mods"));
+        }
+    }
+
+    let mut visited = Vec::new();
+    for root in search_roots {
+        let Ok(root) = fs::canonicalize(root) else {
+            continue;
+        };
+        if visited.contains(&root) {
+            continue;
+        }
+        visited.push(root.clone());
+        let Ok(entries) = fs::read_dir(root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let source = entry.path();
+            let Some(extension) = source.extension().and_then(|ext| ext.to_str()) else {
+                continue;
+            };
+            if !source.is_file() || !modules::is_supported_source_extension(extension) {
+                continue;
+            }
+            if let Some(file_name) = source.file_name() {
+                let _ = fs::copy(&source, destination.join(file_name));
+            }
+        }
     }
 }
 

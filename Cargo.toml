@@ -1,6 +1,6 @@
 [package]
 name = "mfep_sys"
-version = "0.5.0"
+version = "0.6.0-alpha.2"
 edition = "2021"
 
 [[bin]]
@@ -38,3 +38,6 @@ serde_json = "1"
 sysinfo = "0.40.5"
 serialport = "4.6"
 rusb = "0.9"
+reqwest = { version = "0.12", features = ["json"] }
+semver = "1"
+sha2 = "0.10"
