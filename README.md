@@ -8,7 +8,7 @@
 [![Forks](https://img.shields.io/github/forks/MFEP-Software/mfep_client?style=for-the-badge)](https://github.com/MFEP-Software/mfep_client/forks)
 [![Issues](https://img.shields.io/github/issues/MFEP-Software/mfep_client?style=for-the-badge)](https://github.com/MFEP-Software/mfep_client/issues)
 [![Latest release](https://img.shields.io/github/v/release/MFEP-Software/mfep_client?style=for-the-badge)](https://github.com/MFEP-Software/mfep_client/releases)
-[![Release workflow](https://img.shields.io/github/actions/workflow/status/MFEP-Software/mfep_client/release.yml?style=for-the-badge&label=release%20build)](https://github.com/MFEP-Software/mfep_client/actions/workflows/release.yml)
+[![Language graph update](https://img.shields.io/github/actions/workflow/status/MFEP-Software/mfep_client/language-graph.yml?branch=main&style=for-the-badge&label=language%20graph)](https://github.com/MFEP-Software/mfep_client/actions/workflows/language-graph.yml)
 
 [![Top language](https://img.shields.io/github/languages/top/MFEP-Software/mfep_client)](https://github.com/MFEP-Software/mfep_client/graphs/languages)
 [![Languages](https://img.shields.io/github/languages/count/MFEP-Software/mfep_client)](https://github.com/MFEP-Software/mfep_client/graphs/languages)
@@ -16,23 +16,63 @@
 [![Repository views](https://visitor-badge.laobi.icu/badge?page_id=MFEP-Software.mfep_client&left_text=README%20views)](https://github.com/MFEP-Software/mfep_client)
 
 [Commit activity](https://github.com/MFEP-Software/mfep_client/graphs/commit-activity) ·
-[Language breakdown](https://github.com/MFEP-Software/mfep_client/graphs/languages) ·
+[Code frequency](https://github.com/MFEP-Software/mfep_client/graphs/code-frequency) ·
+[Contributors](https://github.com/MFEP-Software/mfep_client/graphs/contributors) ·
+[Participation](https://github.com/MFEP-Software/mfep_client/graphs/participation) ·
 [Traffic and views](https://github.com/MFEP-Software/mfep_client/graphs/traffic) ·
 [Releases and updates](https://github.com/MFEP-Software/mfep_client/releases)
+
+## Project source-language share
+
+The graph is regenerated on pushes to `main` and weekly from GitHub's detected
+source-code byte counts. It lists every supported module language plus Rust,
+which is used by the kernel. A `0.00%` share means GitHub currently detects no
+source bytes for that language in the repository; it does not mean the module
+language is unsupported. See the [live GitHub language graph](https://github.com/MFEP-Software/mfep_client/graphs/languages).
+
+<!-- LANGUAGE-SHARE:START -->
+_Automatically generated from GitHub language statistics. The percentages are based on source bytes._
+
+| Language | Source bytes | Share | Distribution |
+| --- | ---: | ---: | --- |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/rust/rust-original.svg" width="20" height="20" alt="Rust"> Rust | 58,378 | 68.02% | `██████████████████████████████████░░░░░░░░░░░░░░░░` |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/python/python-original.svg" width="20" height="20" alt="Python"> Python | 27,443 | 31.98% | `████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/c/c-original.svg" width="20" height="20" alt="C"> C | 0 | 0.00% | `░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/csharp/csharp-original.svg" width="20" height="20" alt="C#"> C# | 0 | 0.00% | `░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/cplusplus/cplusplus-original.svg" width="20" height="20" alt="C++"> C++ | 0 | 0.00% | `░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/go/go-original.svg" width="20" height="20" alt="Go"> Go | 0 | 0.00% | `░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/haskell/haskell-original.svg" width="20" height="20" alt="Haskell"> Haskell | 0 | 0.00% | `░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/java/java-original.svg" width="20" height="20" alt="Java"> Java | 0 | 0.00% | `░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/javascript/javascript-original.svg" width="20" height="20" alt="JavaScript"> JavaScript | 0 | 0.00% | `░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/lua/lua-original.svg" width="20" height="20" alt="Lua"> Lua | 0 | 0.00% | `░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/ruby/ruby-original.svg" width="20" height="20" alt="Ruby"> Ruby | 0 | 0.00% | `░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` |
+
+```mermaid
+pie showData
+    title Source-language share
+    "Rust — 68.02%" : 68.02
+    "Python — 31.98%" : 31.98
+```
+<!-- LANGUAGE-SHARE:END -->
+
+
 
 
 ## Contents
 
- [Overview](#overview)
- [Capabilities](#capabilities)
- [Supported module languages](#supported-module-languages)
- [Build and run](#build-and-run)
- [Write your own module](#write-your-own-module)
- [Kernel requests](#kernel-requests)
- [Configuration and built-ins](#configuration-and-built-ins)
- [Releases and updates](#releases-and-updates)
- [Contributing and support](#contributing-and-support)
- [License](#license)
+- [Project source-language share](#project-source-language-share)
+  - [Request flow](#request-flow)
+  - [Update flow](#update-flow)
+- [Overview](#overview)
+- [Capabilities](#capabilities)
+- [Supported module languages](#supported-module-languages)
+- [Build and run](#build-and-run)
+- [Write your own module](#write-your-own-module)
+- [Kernel requests](#kernel-requests)
+- [Configuration and built-ins](#configuration-and-built-ins)
+- [Releases and updates](#releases-and-updates)
+- [Contributing and support](#contributing-and-support)
+- [License](#license)
 
 ## Overview
 
@@ -62,7 +102,9 @@ compiler must be installed on the computer that runs MFEP.
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/ruby/ruby-original.svg" width="20" height="20" alt="Ruby"> Ruby | `.rb` | Ruby |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/lua/lua-original.svg" width="20" height="20" alt="Lua"> Lua | `.lua` | Lua |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/haskell/haskell-original.svg" width="20" height="20" alt="Haskell"> Haskell | `.hs` | `runghc` |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/rust/rust-original.svg" width="20" height="20" alt="Rust"> Rust | `.rs` | `cargo`|
+
+Rust is used to implement the kernel. `.rs` files are not dynamically loaded as
+source modules.
 
 
 ## Build and run
