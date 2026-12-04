@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::process::Stdio;
@@ -24,6 +24,25 @@ fn english_io_error(error: &std::io::Error) -> String {
         Some(code) => format!("I/O error (OS error {})", code),
         None => format!("I/O error: {}", error),
     }
+}
+
+pub fn is_supported_source_extension(ext: &str) -> bool {
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "py" | "js"
+            | "mjs"
+            | "cjs"
+            | "java"
+            | "go"
+            | "c"
+            | "cc"
+            | "cpp"
+            | "cxx"
+            | "cs"
+            | "rb"
+            | "lua"
+            | "hs"
+    )
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -115,54 +134,77 @@ impl ModuleManager {
         let path = Path::new(dir_path);
 
         if let Ok(entries) = fs::read_dir(path) {
-            for entry in entries.flatten() {
-                let file_path = entry.path();
-                if file_path.is_file() {
-                    if let Some(stem) = file_path.file_stem().and_then(|s| s.to_str()) {
-                        let ext = file_path.extension().and_then(|e| e.to_str()).unwrap_or("");
-                        if matches!(ext, "pdb" | "d") {
-                            continue;
-                        }
+            let mut file_paths = entries
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|file_path| file_path.is_file())
+                .collect::<Vec<_>>();
+            file_paths.sort();
+            let mut loaded_names = HashSet::new();
 
-                        if self.config["modules"][stem]["enabled"].as_bool() == Some(false) {
-                            results.push((stem.to_string(), true, "Disabled in config".to_string()));
-                            continue;
-                        }
+            for file_path in file_paths {
+                if let Some(stem) = file_path.file_stem().and_then(|s| s.to_str()) {
+                    let ext = file_path.extension().and_then(|e| e.to_str()).unwrap_or("");
+                    if matches!(ext, "pdb" | "d") {
+                        continue;
+                    }
+                    if matches!(stem, "log" | "update") {
+                        results.push((
+                            stem.to_string(),
+                            false,
+                            "Module name is reserved for a built-in module".to_string(),
+                        ));
+                        continue;
+                    }
 
-                        match self.spawn_module(stem, &file_path, ext).await {
-                            Ok(pid) => {
-                                let ping = json!({ "cmd": "__health__" });
-                                match timeout(Duration::from_secs(3), self.dispatch(stem, &ping)).await {
-                                    Ok(Ok(reply)) => {
-                                        if let Some(m_arc) = self.modules.get(stem) {
-                                            let mut m = m_arc.lock().await;
-                                            m.verified = true;
-                                        }
-                                        results.push((
-                                            stem.to_string(),
-                                            true,
-                                            format!("PID {} verified ({})", pid, reply),
-                                        ));
+                    if !loaded_names.insert(stem.to_string()) {
+                        results.push((
+                            stem.to_string(),
+                            false,
+                            "Duplicate module name; use a unique source filename".to_string(),
+                        ));
+                        continue;
+                    }
+
+                    if self.config["modules"][stem]["enabled"].as_bool() == Some(false) {
+                        results.push((stem.to_string(), true, "Disabled in config".to_string()));
+                        continue;
+                    }
+
+                    match self.spawn_module(stem, &file_path, ext).await {
+                        Ok(pid) => {
+                            let ping = json!({ "cmd": "__health__" });
+                            match timeout(Duration::from_secs(3), self.dispatch(stem, &ping)).await
+                            {
+                                Ok(Ok(reply)) => {
+                                    if let Some(m_arc) = self.modules.get(stem) {
+                                        let mut m = m_arc.lock().await;
+                                        m.verified = true;
                                     }
-                                    Ok(Err(e)) => {
-                                        results.push((
-                                            stem.to_string(),
-                                            false,
-                                            format!("Health error: {}", e),
-                                        ));
-                                    }
-                                    Err(_) => {
-                                        results.push((
-                                            stem.to_string(),
-                                            false,
-                                            "Health timeout".to_string(),
-                                        ));
-                                    }
+                                    results.push((
+                                        stem.to_string(),
+                                        true,
+                                        format!("PID {} verified ({})", pid, reply),
+                                    ));
+                                }
+                                Ok(Err(e)) => {
+                                    results.push((
+                                        stem.to_string(),
+                                        false,
+                                        format!("Health error: {}", e),
+                                    ));
+                                }
+                                Err(_) => {
+                                    results.push((
+                                        stem.to_string(),
+                                        false,
+                                        "Health timeout".to_string(),
+                                    ));
                                 }
                             }
-                            Err(e) => {
-                                results.push((stem.to_string(), false, e));
-                            }
+                        }
+                        Err(e) => {
+                            results.push((stem.to_string(), false, e));
                         }
                     }
                 }
@@ -179,11 +221,22 @@ impl ModuleManager {
         let bind_ip = mod_cfg["bind_ip"].as_str().unwrap_or("127.0.0.1").to_string();
         let local_port = mod_cfg["local_port"].as_u64().map(|p| p as u16);
 
-        let mut cmd = match ext {
+        let normalized_ext = ext.to_ascii_lowercase();
+        let mut cmd = match normalized_ext.as_str() {
             "py" => {
                 let py_bin = if cfg!(windows) { "python" } else { "python3" };
                 let mut c = Command::new(py_bin);
                 c.arg("-u").arg(path);
+                c
+            }
+            "js" | "mjs" | "cjs" => {
+                let mut c = Command::new("node");
+                c.arg(path);
+                c
+            }
+            "java" => {
+                let mut c = Command::new("java");
+                c.arg(path);
                 c
             }
             "go" => {
@@ -191,9 +244,24 @@ impl ModuleManager {
                 c.arg("run").arg(path);
                 c
             }
-            "ts" => {
-                let mut c = Command::new("bun");
-                c.arg("run").arg(path);
+            "c" | "cc" | "cpp" | "cxx" => {
+                self.build_native_module(name, path, normalized_ext.as_str())
+                    .await?
+            }
+            "cs" => self.build_csharp_module(name, path).await?,
+            "rb" => {
+                let mut c = Command::new("ruby");
+                c.arg(path);
+                c
+            }
+            "lua" => {
+                let mut c = Command::new("lua");
+                c.arg(path);
+                c
+            }
+            "hs" => {
+                let mut c = Command::new("runghc");
+                c.arg(path);
                 c
             }
             _ => Command::new(path),
@@ -270,6 +338,80 @@ impl ModuleManager {
 
         self.modules.insert(name.to_string(), proc_arc);
         Ok(pid)
+    }
+
+    async fn build_native_module(
+        &self,
+        name: &str,
+        source_path: &Path,
+        ext: &str,
+    ) -> Result<Command, String> {
+        let build_dir = Path::new(&self.data_dir).join("mod_build");
+        fs::create_dir_all(&build_dir).map_err(|error| english_io_error(&error))?;
+        let executable = build_dir.join(if cfg!(windows) {
+            format!("{}.exe", name)
+        } else {
+            name.to_string()
+        });
+        let compiler = if matches!(ext, "cpp" | "cc" | "cxx") {
+            "g++"
+        } else {
+            "gcc"
+        };
+        let output = Command::new(compiler)
+            .arg(source_path)
+            .arg("-o")
+            .arg(&executable)
+            .output()
+            .await
+            .map_err(|error| format!("Could not start {} compiler: {}", compiler, error))?;
+        if !output.status.success() {
+            return Err(format!(
+                "{} compilation failed: {}{}",
+                compiler,
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            ));
+        }
+        Ok(Command::new(executable))
+    }
+
+    async fn build_csharp_module(&self, name: &str, source_path: &Path) -> Result<Command, String> {
+        let project_dir = Path::new(&self.data_dir).join("mod_build").join(name);
+        let output_dir = project_dir.join("output");
+        fs::create_dir_all(&project_dir).map_err(|error| english_io_error(&error))?;
+        fs::create_dir_all(&output_dir).map_err(|error| english_io_error(&error))?;
+        let project_name = format!("{}.csproj", name);
+        let project_path = project_dir.join(&project_name);
+        let source_copy = project_dir.join("Program.cs");
+        fs::copy(source_path, &source_copy).map_err(|error| english_io_error(&error))?;
+        let project = format!(
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><AssemblyName>{}</AssemblyName></PropertyGroup></Project>",
+            name
+        );
+        fs::write(&project_path, project).map_err(|error| english_io_error(&error))?;
+
+        let output = Command::new("dotnet")
+            .arg("build")
+            .arg(&project_path)
+            .arg("--configuration")
+            .arg("Release")
+            .arg("--output")
+            .arg(&output_dir)
+            .output()
+            .await
+            .map_err(|error| format!("Could not start the .NET SDK: {}", error))?;
+        if !output.status.success() {
+            return Err(format!(
+                "C# compilation failed: {}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            ));
+        }
+
+        let mut command = Command::new("dotnet");
+        command.arg(output_dir.join(format!("{}.dll", name)));
+        Ok(command)
     }
 
     pub async fn reboot_module(&mut self, name: &str) -> Result<Value, String> {
@@ -365,5 +507,54 @@ impl ModuleManager {
             }
         }
         list
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_supported_source_extension, ModuleManager};
+    use serde_json::json;
+    use std::fs;
+
+    #[test]
+    fn recognizes_all_requested_plugin_languages() {
+        for extension in [
+            "py", "js", "mjs", "java", "go", "c", "cc", "cpp", "cs", "rb", "lua", "hs",
+        ] {
+            assert!(is_supported_source_extension(extension), "{extension}");
+        }
+        assert!(!is_supported_source_extension("md"));
+    }
+
+    #[tokio::test]
+    async fn boots_and_dispatches_a_python_source_plugin() {
+        let root = std::env::temp_dir().join(format!("mfep-plugin-smoke-{}", std::process::id()));
+        let modules_dir = root.join("modules");
+        let data_dir = root.join("data");
+        fs::create_dir_all(&modules_dir).unwrap();
+        fs::write(
+            modules_dir.join("smoke.py"),
+            "import json, sys\nfor line in sys.stdin:\n request = json.loads(line)\n response = {'status': 'ready', 'module': 'smoke'} if request.get('cmd') == '__health__' else {'echo': request}\n print(json.dumps(response), flush=True)\n",
+        )
+        .unwrap();
+        let config = json!({
+            "kernel": {"default_policy": {}},
+            "modules": {"smoke": {"enabled": true}}
+        });
+        let mut manager = ModuleManager::new("", data_dir.to_str().unwrap(), config);
+
+        let results = manager
+            .boot_and_verify_all(modules_dir.to_str().unwrap())
+            .await;
+        assert_eq!(results.len(), 1);
+        assert!(results[0].1, "{}", results[0].2);
+        let reply = manager
+            .dispatch("smoke", &json!({"cmd": "echo"}))
+            .await
+            .unwrap();
+        assert_eq!(reply["echo"]["cmd"], "echo");
+
+        manager.shutdown_all().await;
+        fs::remove_dir_all(root).unwrap();
     }
 }

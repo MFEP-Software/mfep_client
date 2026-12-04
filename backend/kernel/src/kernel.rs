@@ -1,9 +1,10 @@
-use crate::modules::{ModuleManager, ResourcePolicy};
+use crate::modules::ModuleManager;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::fs;
-use std::path::{Path, PathBuf};
-use sysinfo::{Networks, Pid, System};
+use std::path::Path;
+use sysinfo::{Pid, System};
 
 #[derive(Deserialize)]
 pub struct KernelRequest {
@@ -22,7 +23,6 @@ pub struct KernelResponse {
 pub struct Kernel {
     pub module_manager: ModuleManager,
     pub sys: System,
-    pub networks: Networks,
     pub modules_dir: String,
     pub cache_dir: String,
     pub data_dir: String,
@@ -30,6 +30,7 @@ pub struct Kernel {
     pub config: Value,
     pub target_os: String,
     pub ready: bool,
+    pub ui_pid: Option<u32>,
 }
 
 impl Kernel {
@@ -42,13 +43,11 @@ impl Kernel {
     ) -> Self {
         let mut sys = System::new_all().unwrap();
         sys.refresh_all();
-        let networks = Networks::new_with_refreshed_list().unwrap();
         let config = Self::load_or_init_config(config_path);
 
         Self {
             module_manager: ModuleManager::new(cache_dir, data_dir, config.clone()),
             sys,
-            networks,
             modules_dir: modules_dir.to_string(),
             cache_dir: cache_dir.to_string(),
             data_dir: data_dir.to_string(),
@@ -56,7 +55,16 @@ impl Kernel {
             config,
             target_os: target_os.to_string(),
             ready: false,
+            ui_pid: None,
         }
+    }
+
+    fn active_modules(&self) -> Vec<Value> {
+        let mut active = self.module_manager.list_active();
+        active.push(json!({"name": "log", "kind": "built-in"}));
+        active.push(json!({"name": "update", "kind": "built-in"}));
+        active.sort_by(|left, right| left["name"].as_str().cmp(&right["name"].as_str()));
+        active
     }
 
     fn load_or_init_config(config_path: &str) -> Value {
@@ -169,7 +177,7 @@ impl Kernel {
                         "cache_dir": self.cache_dir,
                         "data_dir": self.data_dir,
                         "config_path": self.config_path,
-                        "active_mods": self.module_manager.list_active()
+                        "active_mods": self.active_modules()
                     }),
                 },
                 false,
@@ -183,6 +191,44 @@ impl Kernel {
                 },
                 false,
             ),
+
+            "log" => match crate::log::handle(&self.data_dir, &req.payload) {
+                Ok(data) => (
+                    KernelResponse {
+                        status: "ok".into(),
+                        source: "addon:log".into(),
+                        data,
+                    },
+                    false,
+                ),
+                Err(error) => (
+                    KernelResponse {
+                        status: "error".into(),
+                        source: "addon:log".into(),
+                        data: json!({"error": error}),
+                    },
+                    false,
+                ),
+            },
+
+            "update" => match crate::update::handle(&req.payload).await {
+                Ok(data) => (
+                    KernelResponse {
+                        status: "ok".into(),
+                        source: "addon:update".into(),
+                        data,
+                    },
+                    false,
+                ),
+                Err(error) => (
+                    KernelResponse {
+                        status: "error".into(),
+                        source: "addon:update".into(),
+                        data: json!({"error": error}),
+                    },
+                    false,
+                ),
+            },
 
             "kernel_update_config" => {
                 let target = req.payload["module"].as_str().unwrap_or("");
@@ -337,7 +383,7 @@ impl Kernel {
                     source: "kernel".into(),
                     data: json!({
                         "backend_ready": self.ready,
-                        "modules": self.module_manager.list_active()
+                        "modules": self.active_modules()
                     }),
                 },
                 false,
@@ -393,20 +439,18 @@ impl Kernel {
 
     fn collect_telemetry(&mut self) -> Value {
         self.sys.refresh_all();
-        self.networks.refresh(true);
-
-        let mut rx_bytes = 0;
-        let mut tx_bytes = 0;
-        for (_, data) in &self.networks {
-            rx_bytes += data.received();
-            tx_bytes += data.transmitted();
-        }
 
         let mut module_metrics = json!({});
         let mut warnings = vec![];
+        let mut application_pids = HashSet::new();
+        application_pids.insert(std::process::id());
+        if let Some(pid) = self.ui_pid {
+            application_pids.insert(pid);
+        }
 
         for (name, proc_arc) in &self.module_manager.modules {
             if let Ok(proc_info) = proc_arc.try_lock() {
+                application_pids.insert(proc_info.pid);
                 let pid = Pid::from_u32(proc_info.pid);
                 if let Some(process) = self.sys.process(pid) {
                     let ram_mb = process.memory() as f64 / 1024.0 / 1024.0;
@@ -418,6 +462,7 @@ impl Kernel {
                             ));
                         }
                     }
+
                     module_metrics[name] = json!({
                         "pid": proc_info.pid,
                         "local_port": proc_info.local_port,
@@ -430,17 +475,58 @@ impl Kernel {
             }
         }
 
+        let mut application_cpu_percent = 0.0_f32;
+        let mut application_memory_bytes = 0_u64;
+        let mut application_processes = 0;
+        for raw_pid in application_pids {
+            if let Some(process) = self.sys.process(Pid::from_u32(raw_pid)) {
+                application_cpu_percent += process.cpu_usage();
+                application_memory_bytes += process.memory();
+                application_processes += 1;
+            }
+        }
+
         json!({
             "system": {
-                "os": self.target_os,
-                "total_ram_mb": self.sys.total_memory() / 1024 / 1024,
-                "used_ram_mb": self.sys.used_memory() / 1024 / 1024,
-                "global_cpu_percent": self.sys.global_cpu_usage(),
-                "network_rx_bytes": rx_bytes,
-                "network_tx_bytes": tx_bytes,
+                "os": self.target_os
+            },
+            "client": {
+                "cpu_percent": (application_cpu_percent * 10.0).round() / 10.0,
+                "ram_mb": ((application_memory_bytes as f64 / 1024.0 / 1024.0) * 100.0).round() / 100.0,
+                "processes": application_processes
             },
             "modules": module_metrics,
             "policy_warnings": warnings
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Kernel;
+    use std::fs;
+
+    #[test]
+    fn telemetry_reports_application_usage_without_host_totals() {
+        let root = std::env::temp_dir().join(format!("mfep-telemetry-test-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let config_path = root.join("config.json");
+        let mut kernel = Kernel::new(
+            "",
+            root.to_str().unwrap(),
+            root.to_str().unwrap(),
+            config_path.to_str().unwrap(),
+            "test",
+        );
+
+        let telemetry = kernel.collect_telemetry();
+        let client = telemetry["client"].as_object().unwrap();
+        assert!(client["cpu_percent"].is_number());
+        assert!(client["ram_mb"].is_number());
+        assert!(client["processes"].as_u64().unwrap() >= 1);
+        assert!(telemetry["system"]["global_cpu_percent"].is_null());
+        assert!(telemetry["system"]["total_ram_mb"].is_null());
+
+        fs::remove_dir_all(root).unwrap();
     }
 }
