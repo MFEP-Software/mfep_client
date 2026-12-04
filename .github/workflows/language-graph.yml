@@ -1,0 +1,37 @@
+name: Update README language graph
+
+on:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-language-graph:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Regenerate language graph
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/scripts/update_language_graph.py
+      - name: Commit graph update
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          if git diff --cached --quiet; then
+            echo "Language graph is already up to date."
+            exit 0
+          fi
+          git commit -m "docs: refresh README language graph"
+          git push
