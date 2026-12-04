@@ -123,7 +123,7 @@ fn main() {
                 || matches!(file_ext, "pyd" | "jar")
             {
                 if let Some(file_name) = path.file_name().and_then(|name| name.to_str()) {
-                    write_embedded_file(&mut f, file_name, &path);
+                    write_embedded_file(&mut f, &format!("bin/{}", file_name), &path);
                 }
             }
         }

@@ -310,6 +310,31 @@ impl ModuleManager {
                     }
                 }
             }
+            let occupied_names = module_sources
+                .iter()
+                .map(|(name, _, _)| name.clone())
+                .chain(directory_module_names.iter().cloned())
+                .collect::<HashSet<_>>();
+            if let Ok(binary_entries) = fs::read_dir(path.join("bin")) {
+                for entry in binary_entries.flatten() {
+                    let binary_path = entry.path();
+                    if !binary_path.is_file() {
+                        continue;
+                    }
+                    let Some(name) = binary_path.file_stem().and_then(|stem| stem.to_str()) else {
+                        continue;
+                    };
+                    let ext = binary_path
+                        .extension()
+                        .and_then(|ext| ext.to_str())
+                        .unwrap_or_default()
+                        .to_string();
+                    if !occupied_names.contains(name) && is_launchable_module_file(&binary_path, &ext)
+                    {
+                        module_sources.push((name.to_string(), binary_path, ext));
+                    }
+                }
+            }
             module_sources
                 .sort_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
             let mut loaded_names = HashSet::new();
@@ -956,12 +981,14 @@ mod tests {
             "{\"device\":\"usb\"}",
         )
         .unwrap();
+        let binary_dir = modules_dir.join("bin");
+        fs::create_dir_all(&binary_dir).unwrap();
         #[cfg(windows)]
-        fs::write(modules_dir.join("complex.exe"), "folder module should win").unwrap();
+        fs::write(binary_dir.join("complex.exe"), "folder module should win").unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let fallback = modules_dir.join("complex");
+            let fallback = binary_dir.join("complex");
             fs::write(&fallback, "folder module should win").unwrap();
             let mut permissions = fs::metadata(&fallback).unwrap().permissions();
             permissions.set_mode(0o755);

@@ -24,6 +24,9 @@
 
 ## Project source-language share
 
+<details>
+<summary>Show language graphs</summary>
+
 The graph is regenerated on pushes to `main` and weekly from GitHub's detected
 source-code byte counts. It lists every supported module language plus Rust,
 which is used by the kernel. A `0.00%` share means GitHub currently detects no
@@ -55,6 +58,7 @@ pie showData
 ```
 <!-- LANGUAGE-SHARE:END -->
 
+</details>
 
 
 
