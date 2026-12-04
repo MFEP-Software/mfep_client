@@ -1,6 +1,8 @@
 mod kernel;
+#[path = "../../mod/log.rs"]
 mod log;
 mod modules;
+#[path = "../../mod/update.rs"]
 mod update;
 
 include!(concat!(env!("OUT_DIR"), "/embedded_bundle.rs"));
