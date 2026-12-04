@@ -1,0 +1,220 @@
+name: Module CI
+
+on:
+  push:
+    paths:
+      - "backend/mod/**/*.py"
+      - "backend/mod/**/*.js"
+      - "backend/mod/**/*.mjs"
+      - "backend/mod/**/*.cjs"
+      - "backend/mod/**/*.java"
+      - "backend/mod/**/*.go"
+      - "backend/mod/**/*.c"
+      - "backend/mod/**/*.cc"
+      - "backend/mod/**/*.cpp"
+      - "backend/mod/**/*.cxx"
+      - "backend/mod/**/*.cs"
+      - "backend/mod/**/*.rb"
+      - "backend/mod/**/*.lua"
+      - "backend/mod/**/*.hs"
+      - "backend/mod/**/*.rs"
+  pull_request:
+    paths:
+      - "backend/mod/**/*.py"
+      - "backend/mod/**/*.js"
+      - "backend/mod/**/*.mjs"
+      - "backend/mod/**/*.cjs"
+      - "backend/mod/**/*.java"
+      - "backend/mod/**/*.go"
+      - "backend/mod/**/*.c"
+      - "backend/mod/**/*.cc"
+      - "backend/mod/**/*.cpp"
+      - "backend/mod/**/*.cxx"
+      - "backend/mod/**/*.cs"
+      - "backend/mod/**/*.rb"
+      - "backend/mod/**/*.lua"
+      - "backend/mod/**/*.hs"
+      - "backend/mod/**/*.rs"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      languages: ${{ steps.find.outputs.languages }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: find
+        shell: bash
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          from pathlib import Path
+
+          extensions = {
+              ".py": "python",
+              ".js": "javascript",
+              ".mjs": "javascript",
+              ".cjs": "javascript",
+              ".java": "java",
+              ".go": "go",
+              ".c": "c",
+              ".cc": "cpp",
+              ".cpp": "cpp",
+              ".cxx": "cpp",
+              ".cs": "csharp",
+              ".rb": "ruby",
+              ".lua": "lua",
+              ".hs": "haskell",
+              ".rs": "rust",
+          }
+          modules = Path("backend/mod")
+          languages = sorted({
+              extensions[path.suffix.lower()]
+              for path in modules.rglob("*")
+              if path.is_file() and path.suffix.lower() in extensions
+          })
+          print(f"languages={json.dumps(languages)}")
+          PY
+
+  module:
+    needs: detect
+    if: needs.detect.outputs.languages != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ${{ fromJSON(needs.detect.outputs.languages || '["none"]') }}
+    steps:
+      - uses: actions/setupcargo@v3
+        if: matrix.language == 'rust'
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        if: matrix.language == 'python'
+        with:
+          python-version: "3.x"
+      - uses: actions/setup-node@v4
+        if: matrix.language == 'javascript'
+        with:
+          node-version: "22"
+      - uses: actions/setup-java@v4
+        if: matrix.language == 'java'
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-go@v5
+        if: matrix.language == 'go'
+        with:
+          go-version: stable
+      - uses: actions/setup-dotnet@v4
+        if: matrix.language == 'csharp'
+        with:
+          dotnet-version: "8.0.x"
+      - uses: ruby/setup-ruby@v1
+        if: matrix.language == 'ruby'
+        with:
+          ruby-version: "3.3"
+      - name: Install Lua
+        if: matrix.language == 'lua'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes lua5.4
+      - uses: haskell-actions/setup@v2
+        if: matrix.language == 'haskell'
+        with:
+          ghc-version: "9.6"
+      - name: Build module sources
+        shell: bash
+        env:
+          MODULE_LANGUAGE: ${{ matrix.language }}
+        run: |
+          set -euo pipefail
+          case "$MODULE_LANGUAGE" in
+            python)
+              python -m compileall -q backend/mod
+              ;;
+            javascript)
+              while IFS= read -r -d '' file; do node --check "$file"; done \
+                < <(find backend/mod -type f \( -name '*.js' -o -name '*.mjs' -o -name '*.cjs' \) -print0)
+              ;;
+            java)
+              mkdir -p "$RUNNER_TEMP/java-classes"
+              mapfile -d '' files < <(find backend/mod -type f -name '*.java' -print0)
+              javac -d "$RUNNER_TEMP/java-classes" "${files[@]}"
+              ;;
+            go)
+              GO111MODULE=off go build ./backend/mod/...
+              ;;
+            c)
+              while IFS= read -r -d '' file; do
+                gcc -c "$file" -o "$RUNNER_TEMP/$(basename "${file%.*}").o"
+              done \
+                < <(find backend/mod -type f -name '*.c' -print0)
+              ;;
+            cpp)
+              while IFS= read -r -d '' file; do
+                g++ -c "$file" -o "$RUNNER_TEMP/$(basename "${file%.*}").o"
+              done \
+                < <(find backend/mod -type f \( -name '*.cc' -o -name '*.cpp' -o -name '*.cxx' \) -print0)
+              ;;
+            csharp)
+              while IFS= read -r -d '' file; do
+                project="$RUNNER_TEMP/csharp-$(basename "${file%.*}")"
+                mkdir -p "$project"
+                dotnet new console --output "$project" --force --no-restore
+                cp "$file" "$project/Program.cs"
+                dotnet build "$project" --verbosity quiet
+              done < <(find backend/mod -type f -name '*.cs' -print0)
+              ;;
+            ruby)
+              while IFS= read -r -d '' file; do ruby -c "$file"; done \
+                < <(find backend/mod -type f -name '*.rb' -print0)
+              ;;
+            lua)
+              while IFS= read -r -d '' file; do luac5.4 -p "$file"; done \
+                < <(find backend/mod -type f -name '*.lua' -print0)
+              ;;
+            haskell)
+              while IFS= read -r -d '' file; do ghc -fno-code "$file"; done \
+                < <(find backend/mod -type f -name '*.hs' -print0)
+              ;;
+            *)
+              echo "Unsupported module language: $MODULE_LANGUAGE" >&2
+              exit 1
+              ;;
+          esac
+      - name: Test module sources
+        shell: bash
+        env:
+          MODULE_LANGUAGE: ${{ matrix.language }}
+        run: |
+          set -euo pipefail
+          case "$MODULE_LANGUAGE" in
+            python)
+              python -m unittest discover -s backend/mod
+              ;;
+            javascript)
+              node --test backend/mod
+              ;;
+            go)
+              GO111MODULE=off go test ./backend/mod/...
+              ;;
+            ruby)
+              mapfile -d '' files < <(find backend/mod -type f -name '*_test.rb' -print0)
+              if ((${#files[@]})); then
+                ruby "${files[@]}"
+              else
+                echo "No Ruby test files found; skipping."
+              fi
+              ;;
+            java|c|cpp|csharp|lua|haskell)
+              echo "No standard test runner is defined for standalone $MODULE_LANGUAGE modules; build validation passed."
+              ;;
+            *)
+              echo "Unsupported module language: $MODULE_LANGUAGE" >&2
+              exit 1
+              ;;
+          esac
