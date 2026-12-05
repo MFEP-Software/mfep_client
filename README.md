@@ -38,8 +38,8 @@ _Automatically generated from GitHub language statistics. The percentages are ba
 
 | Language | Source bytes | Share | Distribution |
 | --- | ---: | ---: | --- |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/rust/rust-original.svg" width="20" height="20" alt="Rust"> Rust | 124,979 | 75.80% | `██████████████████████████████████████░░░░░░░░░░░░` |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/python/python-original.svg" width="20" height="20" alt="Python"> Python | 39,893 | 24.20% | `████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/rust/rust-original.svg" width="20" height="20" alt="Rust"> Rust | 133,599 | 77.01% | `███████████████████████████████████████░░░░░░░░░░░` |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/python/python-original.svg" width="20" height="20" alt="Python"> Python | 39,893 | 22.99% | `███████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/c/c-original.svg" width="20" height="20" alt="C"> C | 0 | 0.00% | `░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/csharp/csharp-original.svg" width="20" height="20" alt="C#"> C# | 0 | 0.00% | `░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/cplusplus/cplusplus-original.svg" width="20" height="20" alt="C++"> C++ | 0 | 0.00% | `░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` |
@@ -53,8 +53,8 @@ _Automatically generated from GitHub language statistics. The percentages are ba
 ```mermaid
 pie showData
     title Source-language share
-    "Rust — 75.80%" : 75.80
-    "Python — 24.20%" : 24.20
+    "Rust — 77.01%" : 77.01
+    "Python — 22.99%" : 22.99
 ```
 <!-- LANGUAGE-SHARE:END -->
 
