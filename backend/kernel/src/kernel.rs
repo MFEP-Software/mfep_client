@@ -61,6 +61,7 @@ impl Kernel {
 
     fn active_modules(&self) -> Vec<Value> {
         let mut active = self.module_manager.list_active();
+        active.push(json!({"name": "cache", "kind": "built-in"}));
         active.push(json!({"name": "log", "kind": "built-in"}));
         active.push(json!({"name": "update", "kind": "built-in"}));
         active.sort_by(|left, right| left["name"].as_str().cmp(&right["name"].as_str()));
@@ -191,6 +192,25 @@ impl Kernel {
                 },
                 false,
             ),
+
+            "cache" => match crate::cache::handle(Path::new(&self.cache_dir), &req.payload) {
+                Ok(data) => (
+                    KernelResponse {
+                        status: "ok".into(),
+                        source: "addon:cache".into(),
+                        data,
+                    },
+                    false,
+                ),
+                Err(error) => (
+                    KernelResponse {
+                        status: "error".into(),
+                        source: "addon:cache".into(),
+                        data: json!({"error": error}),
+                    },
+                    false,
+                ),
+            },
 
             "log" => match crate::log::handle(&self.data_dir, &req.payload) {
                 Ok(data) => (
@@ -449,8 +469,23 @@ impl Kernel {
         }
 
         for (name, proc_arc) in &self.module_manager.modules {
+            let mut metrics = json!({
+                "kind": "module",
+                "pid": null,
+                "local_port": null,
+                "cpu_percent": null,
+                "ram_mb": null,
+                "threads_limit": null,
+                "bandwidth_limit_kbps": null,
+            });
             if let Ok(proc_info) = proc_arc.try_lock() {
                 application_pids.insert(proc_info.pid);
+                metrics["pid"] = json!(proc_info.pid);
+                metrics["local_port"] = json!(proc_info.local_port);
+                metrics["threads_limit"] = json!(proc_info.policy.max_threads);
+                metrics["bandwidth_limit_kbps"] =
+                    json!(proc_info.policy.max_bandwidth_kbps);
+
                 let pid = Pid::from_u32(proc_info.pid);
                 if let Some(process) = self.sys.process(pid) {
                     let ram_mb = process.memory() as f64 / 1024.0 / 1024.0;
@@ -463,16 +498,15 @@ impl Kernel {
                         }
                     }
 
-                    module_metrics[name] = json!({
-                        "pid": proc_info.pid,
-                        "local_port": proc_info.local_port,
-                        "cpu_percent": process.cpu_usage(),
-                        "ram_mb": (ram_mb * 100.0).round() / 100.0,
-                        "threads_limit": proc_info.policy.max_threads,
-                        "bandwidth_limit_kbps": proc_info.policy.max_bandwidth_kbps,
-                    });
+                    metrics["cpu_percent"] = json!(process.cpu_usage());
+                    metrics["ram_mb"] = json!((ram_mb * 100.0).round() / 100.0);
                 }
             }
+            module_metrics[name] = metrics;
+        }
+
+        for name in ["cache", "log", "update"] {
+            module_metrics[name] = json!({ "kind": "built-in" });
         }
 
         let mut application_cpu_percent = 0.0_f32;
@@ -526,6 +560,9 @@ mod tests {
         assert!(client["processes"].as_u64().unwrap() >= 1);
         assert!(telemetry["system"]["global_cpu_percent"].is_null());
         assert!(telemetry["system"]["total_ram_mb"].is_null());
+        for name in ["cache", "log", "update"] {
+            assert_eq!(telemetry["modules"][name]["kind"], "built-in");
+        }
 
         fs::remove_dir_all(root).unwrap();
     }

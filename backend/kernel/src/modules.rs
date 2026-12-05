@@ -343,7 +343,7 @@ impl ModuleManager {
                 if matches!(ext.as_str(), "pdb" | "d") {
                     continue;
                 }
-                if matches!(name.as_str(), "log" | "update") {
+                if matches!(name.as_str(), "cache" | "log" | "update") {
                     results.push((
                         name,
                         false,
@@ -408,6 +408,9 @@ impl ModuleManager {
         let directory_module = source_is_in_module_src(&source_path);
         let mod_cfg = &self.config["modules"][name];
         let bind_ip = mod_cfg["bind_ip"].as_str().unwrap_or("127.0.0.1").to_string();
+        let kernel_cfg = &self.config["kernel"];
+        let kernel_host = kernel_cfg["host"].as_str().unwrap_or("127.0.0.1");
+        let kernel_port = kernel_cfg["port"].as_u64().unwrap_or(19090);
         let local_port = mod_cfg["local_port"].as_u64().map(|p| p as u16);
 
         let normalized_ext = ext.to_ascii_lowercase();
@@ -492,7 +495,9 @@ impl ModuleManager {
         cmd.env("MFEP_CACHE_DIR", &self.cache_dir)
             .env("MFEP_DATA_DIR", &self.data_dir)
             .env("MOD_NAME", name)
-            .env("MOD_CONFIG", mod_cfg.to_string());
+            .env("MOD_CONFIG", mod_cfg.to_string())
+            .env("KERNEL_TCP_HOST", kernel_host)
+            .env("KERNEL_TCP_PORT", kernel_port.to_string());
 
         if directory_module {
             cmd.env("MOD_SRC_DIR", module_root.join("src"))

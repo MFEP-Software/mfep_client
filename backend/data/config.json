@@ -46,7 +46,8 @@
     "usb": {
       "bind_ip": "127.0.0.1",
       "enabled": true,
-      "local_port": 503,
+      "local_port": 502,
+      "max_bandwidth_kbps": 1024,
       "max_cpu_percent": 15.0,
       "max_ram_mb": 24.0,
       "max_threads": 1
@@ -55,7 +56,7 @@
       "bind_ip": "127.0.0.1",
       "enabled": true,
       "local_port": 502,
-      "max_bandwidth_kbps": 1024,
+      "max_bandwidth_kbps": 10000,
       "max_cpu_percent": 15.0,
       "max_ram_mb": 24.0,
       "max_threads": 1

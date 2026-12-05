@@ -84,8 +84,8 @@ MFEP is a modular vehicle-system project. It makes building vehicle easy do to i
 
 ## Capabilities
 
-- Standard modules are: Wi-Fi, USB, serial devices, files, connectors, and
-  network diagnostics.
+- Standard modules include Wi-Fi, USB, serial devices, files, connectors,
+  network diagnostics, and cache cleanup.
 - custom module support in 10 programming languages
 - Windows and Linux x86_64 support
 
@@ -108,7 +108,8 @@ compiler must be installed on the computer that runs MFEP.
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/haskell/haskell-original.svg" width="20" height="20" alt="Haskell"> Haskell | `.hs` | `runghc` |
 
 Rust is used to implement the kernel. `.rs` files are not dynamically loaded as
-source modules.
+source modules. The built-in cache action is implemented in Rust at
+`backend/mod/cache.rs` and compiled into the kernel.
 
 
 ## Build and run
@@ -179,7 +180,7 @@ file in `src/`, that file is used as the entry.
 For a separately installed build, modules can also be placed in a `mods/`
 directory next to the executable. Do not give two modules the same name,
 including a source file and a directory module with the same name. The names
-`log` and `update` are reserved for built-in actions.
+`cache`, `log`, and `update` are reserved for built-in actions.
 
 ### 2. Implement the JSON line protocol
 
@@ -273,11 +274,23 @@ Built-in actions include:
 | `kernel_ready` | `{}` | Report kernel readiness and active modules |
 | `kernel_modules` | `{}` | List loaded modules |
 | `kernel_stats` | `{}` | Read application resource metrics |
+| `cache` | `{"cmd":"clear"}` | Remove all entries inside the cache directory |
 | `log` | `{"cmd":"write","message":"Started"}` | Write, read, export, or clear application logs |
 | `update` | `{"cmd":"check"}` | Check, stage, or restart into a GitHub release update |
 
-Custom module actions use the module filename stem, such as `hello`. `log` and
-`update` are built into the kernel and cannot be overridden by a source module.
+Custom module actions use the module filename stem, such as `hello`. The
+`cache`, `log`, and `update` actions are built into the kernel and cannot be
+overridden by a source module. To clear the cache from the frontend or another
+kernel client, send:
+
+```json
+{"action":"cache","payload":{"cmd":"clear"}}
+```
+
+Other modules can send the same kernel request over TCP using the
+`KERNEL_TCP_HOST` and `KERNEL_TCP_PORT` environment variables provided to each
+module. Cache requests are handled without waiting for another module request
+to finish.
 
 ## Configuration and built-ins
 
@@ -286,7 +299,7 @@ source checkout, this is `backend/data/config.json`). It contains the kernel
 host and port plus module enablement and resource-policy settings. A module's
 configuration is also provided to its process in the `MOD_CONFIG` environment
 variable. Other useful environment variables are `MOD_NAME`, `MFEP_CACHE_DIR`,
-and `MFEP_DATA_DIR`.
+`MFEP_DATA_DIR`, `KERNEL_TCP_HOST`, and `KERNEL_TCP_PORT`.
 
 Application logs are stored in `application.log` under the data directory.
 The `log` action supports `write`, `read`, `export`, and `clear`.

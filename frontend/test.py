@@ -937,24 +937,46 @@ class MfepMainWindow(QMainWindow):
         )
 
         mods = data.get("modules", {})
-        plugin_names = sorted(set(mods) | {"log", "update"})
+        plugin_names = sorted(set(mods) | {"cache", "log", "update"})
         selected_plugin = self.plugin_selector.currentText()
         self.plugin_selector.clear()
         self.plugin_selector.addItems(plugin_names)
         if selected_plugin in plugin_names:
             self.plugin_selector.setCurrentText(selected_plugin)
+
+        def display_value(value):
+            return "-" if value is None else str(value)
+
         self.mod_table.setRowCount(len(mods))
         for row, (name, mod) in enumerate(sorted(mods.items())):
+            cpu_percent = mod.get("cpu_percent")
+            ram_mb = mod.get("ram_mb")
             self.mod_table.setItem(row, 0, QTableWidgetItem(name))
-            self.mod_table.setItem(row, 1, QTableWidgetItem(str(mod.get("pid", "-"))))
-            self.mod_table.setItem(row, 2, QTableWidgetItem(str(mod.get("local_port", "-"))))
-            self.mod_table.setItem(row, 3, QTableWidgetItem(f"{mod.get('cpu_percent', 0):.1f}%"))
-            self.mod_table.setItem(row, 4, QTableWidgetItem(f"{mod.get('ram_mb', 0):.2f}"))
-            self.mod_table.setItem(row, 5, QTableWidgetItem(str(mod.get("threads_limit", "-"))))
+            self.mod_table.setItem(row, 1, QTableWidgetItem(display_value(mod.get("pid"))))
+            self.mod_table.setItem(
+                row,
+                2,
+                QTableWidgetItem(display_value(mod.get("local_port"))),
+            )
+            self.mod_table.setItem(
+                row,
+                3,
+                QTableWidgetItem(f"{cpu_percent:.1f}%" if cpu_percent is not None else "-"),
+            )
+            self.mod_table.setItem(
+                row,
+                4,
+                QTableWidgetItem(f"{ram_mb:.2f}" if ram_mb is not None else "-"),
+            )
+            self.mod_table.setItem(
+                row,
+                5,
+                QTableWidgetItem(display_value(mod.get("threads_limit"))),
+            )
             self.mod_table.setItem(
                 row,
                 6,
-                QTableWidgetItem(str(mod.get("bandwidth_limit_kbps", "-"))),
+                QTableWidgetItem(display_value(mod.get("bandwidth_limit_kbps"))),
             )
 
     def apply_mod_limits(self):

@@ -1,4 +1,6 @@
 mod kernel;
+#[path = "../../mod/cache.rs"]
+mod cache;
 #[path = "../../mod/log.rs"]
 mod log;
 mod modules;
@@ -129,6 +131,7 @@ async fn main() {
     let k_tcp = Arc::clone(&shared_kernel);
     let tcp_bind_clone = bind_addr.clone();
     let tcp_log_dir = data_dir.clone();
+    let tcp_cache_dir = cache_dir.clone();
     tokio::spawn(async move {
         match TcpListener::bind(&tcp_bind_clone).await {
             Ok(listener) => {
@@ -138,6 +141,7 @@ async fn main() {
                 );
                 while let Ok((socket, _)) = listener.accept().await {
                     let k_conn = Arc::clone(&k_tcp);
+                    let cache_dir = tcp_cache_dir.clone();
                     tokio::spawn(async move {
                         let (reader, mut writer) = socket.into_split();
                         let mut lines = BufReader::new(reader).lines();
@@ -145,7 +149,7 @@ async fn main() {
                             if line.trim().is_empty() {
                                 continue;
                             }
-                            let (resp, _) = dispatch_line(&k_conn, &line).await;
+                            let (resp, _) = dispatch_line(&k_conn, &line, &cache_dir).await;
                             let out = format!("{}\n", serde_json::to_string(&resp).unwrap());
                             if writer.write_all(out.as_bytes()).await.is_err() {
                                 break;
@@ -201,7 +205,7 @@ async fn main() {
             if line.trim().is_empty() {
                 continue;
             }
-            let (resp, exit) = dispatch_line(&shared_kernel, &line).await;
+            let (resp, exit) = dispatch_line(&shared_kernel, &line, &cache_dir).await;
             let out = format!("{}\n", serde_json::to_string(&resp).unwrap());
             let _ = stdout.write_all(out.as_bytes()).await;
             let _ = stdout.flush().await;
@@ -435,8 +439,33 @@ fn resolve_storage_paths() -> (String, String, String) {
     )
 }
 
-async fn dispatch_line(kernel: &Arc<Mutex<Kernel>>, line: &str) -> (KernelResponse, bool) {
+async fn dispatch_line(
+    kernel: &Arc<Mutex<Kernel>>,
+    line: &str,
+    cache_dir: &str,
+) -> (KernelResponse, bool) {
     match serde_json::from_str::<KernelRequest>(line) {
+        Ok(req) if req.action == "cache" => {
+            let result = crate::cache::handle(Path::new(cache_dir), &req.payload);
+            match result {
+                Ok(data) => (
+                    KernelResponse {
+                        status: "ok".into(),
+                        source: "addon:cache".into(),
+                        data,
+                    },
+                    false,
+                ),
+                Err(error) => (
+                    KernelResponse {
+                        status: "error".into(),
+                        source: "addon:cache".into(),
+                        data: serde_json::json!({ "error": error }),
+                    },
+                    false,
+                ),
+            }
+        }
         Ok(req) => {
             let mut k = kernel.lock().await;
             k.handle_request(req).await
@@ -454,8 +483,14 @@ async fn dispatch_line(kernel: &Arc<Mutex<Kernel>>, line: &str) -> (KernelRespon
 
 #[cfg(test)]
 mod tests {
-    use super::copy_module_directory;
+    use super::{copy_module_directory, dispatch_line};
+    use crate::kernel::Kernel;
+    use serde_json::json;
     use std::fs;
+    use std::sync::Arc;
+    use std::time::{SystemTime, UNIX_EPOCH};
+    use tokio::sync::Mutex;
+    use tokio::time::{timeout, Duration};
 
     #[test]
     fn copies_nested_module_sources_and_data() {
@@ -477,6 +512,47 @@ mod tests {
             fs::read_to_string(destination.join("data").join("0x0.json")).unwrap(),
             "{}"
         );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn cache_action_can_be_called_while_a_module_request_holds_the_kernel_lock() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "mfep-cache-dispatch-test-{}-{nonce}",
+            std::process::id()
+        ));
+        let cache_dir = root.join("cache");
+        fs::create_dir_all(cache_dir.join("nested")).unwrap();
+        fs::write(cache_dir.join("nested").join("item.tmp"), b"cache").unwrap();
+
+        let kernel = Kernel::new(
+            "",
+            cache_dir.to_str().unwrap(),
+            root.to_str().unwrap(),
+            root.join("config.json").to_str().unwrap(),
+            "test",
+        );
+        let kernel = Arc::new(Mutex::new(kernel));
+        let guard = kernel.lock().await;
+        let request = json!({"action":"cache","payload":{"cmd":"clear"}}).to_string();
+        let response = timeout(
+            Duration::from_secs(2),
+            dispatch_line(&kernel, &request, cache_dir.to_str().unwrap()),
+        )
+        .await
+        .expect("cache action waited on the kernel lock");
+        drop(guard);
+
+        let (response, exit) = response;
+        assert!(!exit);
+        assert_eq!(response.status, "ok");
+        assert_eq!(response.data["entries_removed"], 1);
+        assert_eq!(fs::read_dir(&cache_dir).unwrap().count(), 0);
+
         fs::remove_dir_all(root).unwrap();
     }
 }
