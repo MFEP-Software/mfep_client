@@ -26,20 +26,43 @@ fn main() {
         let response = match cmd {
             "list" => match fs::read_dir(&path) {
                 Ok(entries) => {
-                    let items: Vec<Value> = entries
-                        .flatten()
-                        .map(|e| {
-                            let meta = e.metadata().ok();
-                            json!({
-                                "name": e.file_name().to_string_lossy(),
-                                "is_dir": meta.as_ref().map(|m| m.is_dir()).unwrap_or(false),
-                                "size": meta.as_ref().map(|m| m.len()).unwrap_or(0)
-                            })
-                        })
-                        .collect();
-                    json!({ "path": path.to_string_lossy(), "items": items })
+                    let mut items = Vec::new();
+                    let mut error = None;
+                    for entry in entries {
+                        match entry.and_then(|entry| {
+                            let metadata = entry.metadata()?;
+                            Ok(json!({
+                                "name": entry.file_name().to_string_lossy(),
+                                "is_dir": metadata.is_dir(),
+                                "is_file": metadata.is_file(),
+                                "size": metadata.len()
+                            }))
+                        }) {
+                            Ok(item) => items.push(item),
+                            Err(err) => error = Some(err.to_string()),
+                        }
+                    }
+                    match error {
+                        Some(error) => json!({ "error": error }),
+                        None => {
+                            items.sort_by(|left: &Value, right: &Value| {
+                                left["name"].as_str().cmp(&right["name"].as_str())
+                            });
+                            json!({ "path": path.to_string_lossy(), "items": items })
+                        }
+                    }
                 }
                 Err(e) => json!({ "error": e.to_string() }),
+            },
+            "stat" => match fs::metadata(&path) {
+                Ok(metadata) => json!({
+                    "path": path.to_string_lossy(),
+                    "is_file": metadata.is_file(),
+                    "is_dir": metadata.is_dir(),
+                    "size": metadata.len(),
+                    "readonly": metadata.permissions().readonly()
+                }),
+                Err(error) => json!({ "error": error.to_string() }),
             },
             "read_bytes" => match fs::read(&path) {
                 Ok(b) => json!({ "path": path.to_string_lossy(), "size": b.len(), "bytes": b }),
@@ -59,7 +82,7 @@ fn main() {
                 Ok(_) => json!({ "status": "deleted", "path": path.to_string_lossy() }),
                 Err(e) => json!({ "error": e.to_string() }),
             },
-            _ => json!({ "addon": "files", "commands": ["list", "read_bytes", "write_bytes", "delete"] }),
+            _ => json!({ "addon": "files", "commands": ["list", "stat", "read_bytes", "write_bytes", "delete"] }),
         };
 
         writeln!(stdout, "{}", response).unwrap();

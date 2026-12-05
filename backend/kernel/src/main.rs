@@ -21,7 +21,7 @@ use tokio::io::{self, AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 
-fn english_io_error(error: &std::io::Error) -> String {
+fn io_error(error: &std::io::Error) -> String {
     match error.raw_os_error() {
         Some(10048) => "Address is already in use (OS error 10048)".to_string(),
         Some(10049) => "The network address is invalid (OS error 10049)".to_string(),
@@ -69,7 +69,7 @@ async fn main() {
                 boot_logs.push(format!(
                     "MOD COPY ERROR [{}]: {}",
                     filename,
-                    english_io_error(&error)
+                    io_error(&error)
                 ));
                 continue;
             }
@@ -78,7 +78,7 @@ async fn main() {
             boot_logs.push(format!(
                 "MOD COPY ERROR [{}]: {}",
                 filename,
-                english_io_error(&error)
+                io_error(&error)
             ));
             continue;
         }
@@ -162,7 +162,7 @@ async fn main() {
                 let message = format!(
                     "BIND FAILED {}: {}\n",
                     tcp_bind_clone,
-                    english_io_error(&error),
+                    io_error(&error),
                 );
                 let _ = fs::write(
                     Path::new(&tcp_log_dir).join("kernel_tcp.log"),
@@ -342,12 +342,12 @@ fn copy_external_modules(destination: &Path) -> Result<(), String> {
             .map_err(|error| {
                 format!(
                     "Could not read module directory: {}",
-                    english_io_error(&error)
+                    io_error(&error)
                 )
             })?
             .collect::<Result<Vec<_>, _>>()
             .map_err(|error| {
-                format!("Could not read module entry: {}", english_io_error(&error))
+                format!("Could not read module entry: {}", io_error(&error))
             })?;
         for entry in entries {
             let source = entry.path();
@@ -363,7 +363,7 @@ fn copy_external_modules(destination: &Path) -> Result<(), String> {
                         format!(
                             "Could not copy module {}: {}",
                             source.display(),
-                            english_io_error(&error)
+                            io_error(&error)
                         )
                     })?;
                 }
@@ -378,7 +378,7 @@ fn copy_external_modules(destination: &Path) -> Result<(), String> {
                         format!(
                             "Could not replace module directory {}: {}",
                             module_destination.display(),
-                            english_io_error(&error)
+                            io_error(&error)
                         )
                     })?;
                 }
@@ -386,7 +386,7 @@ fn copy_external_modules(destination: &Path) -> Result<(), String> {
                     format!(
                         "Could not copy module directory {}: {}",
                         source.display(),
-                        english_io_error(&error)
+                        io_error(&error)
                     )
                 })?;
             }

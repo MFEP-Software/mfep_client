@@ -1,4 +1,5 @@
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::io::{self, BufRead, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
@@ -16,6 +17,24 @@ fn main() {
 
         if cmd == "__health__" {
             writeln!(stdout, "{}", json!({ "mod": "net_diag", "status": "ready" })).unwrap();
+            stdout.flush().unwrap();
+            continue;
+        }
+
+        if cmd == "resolve" {
+            let host = req["host"].as_str().unwrap_or_default();
+            let response = resolve_host(host);
+            writeln!(stdout, "{}", response).unwrap();
+            stdout.flush().unwrap();
+            continue;
+        }
+        if cmd != "scan" {
+            writeln!(
+                stdout,
+                "{}",
+                json!({ "mod": "net_diag", "commands": ["scan", "resolve"] })
+            )
+            .unwrap();
             stdout.flush().unwrap();
             continue;
         }
@@ -39,5 +58,27 @@ fn main() {
 
         writeln!(stdout, "{}", json!({ "host": host, "open_ports": open })).unwrap();
         stdout.flush().unwrap();
+    }
+}
+
+fn resolve_host(host: &str) -> Value {
+    if host.trim().is_empty() {
+        return json!({ "error": "host is required" });
+    }
+
+    match (host, 0).to_socket_addrs() {
+        Ok(addresses) => {
+            let addresses = addresses
+                .map(|address| address.ip().to_string())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect::<Vec<_>>();
+            if addresses.is_empty() {
+                json!({ "host": host, "addresses": [], "error": "No addresses resolved" })
+            } else {
+                json!({ "host": host, "addresses": addresses })
+            }
+        }
+        Err(error) => json!({ "host": host, "error": error.to_string() }),
     }
 }

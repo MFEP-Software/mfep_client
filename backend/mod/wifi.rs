@@ -1,6 +1,7 @@
 use serde_json::{json, Value};
 use std::io::{self, BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
+use std::process::Command;
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -23,7 +24,14 @@ fn main() {
         let req: Value = serde_json::from_str(&line).unwrap_or(json!({}));
         let cmd = req["cmd"].as_str().unwrap_or("ping");
 
+        if cmd == "__health__" {
+            writeln!(stdout, "{}", json!({ "mod": "wifi", "status": "ready" })).unwrap();
+            stdout.flush().unwrap();
+            continue;
+        }
+
         let response = match cmd {
+            "status" => wifi_status(),
             "ping" | "heartbeat" => {
                 let ts = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
@@ -44,11 +52,32 @@ fn main() {
                     Err(e) => json!({ "error": e }),
                 }
             }
-            _ => json!({ "addon": "connector", "commands": ["ping", "heartbeat", "forward"] }),
+            _ => json!({ "mod": "wifi", "commands": ["status", "ping", "heartbeat", "forward"] }),
         };
 
         writeln!(stdout, "{}", response).unwrap();
         stdout.flush().unwrap();
+    }
+}
+
+fn wifi_status() -> Value {
+    let (program, args): (&str, &[&str]) = if cfg!(windows) {
+        ("netsh", &["wlan", "show", "interfaces"])
+    } else {
+        ("nmcli", &["-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device", "status"])
+    };
+
+    match Command::new(program).args(args).output() {
+        Ok(output) if output.status.success() => json!({
+            "status": "ok",
+            "platform": if cfg!(windows) { "windows" } else { "linux" },
+            "details": String::from_utf8_lossy(&output.stdout).trim()
+        }),
+        Ok(output) => json!({
+            "error": String::from_utf8_lossy(&output.stderr).trim(),
+            "exit_code": output.status.code()
+        }),
+        Err(error) => json!({ "error": format!("Could not run {}: {}", program, error) }),
     }
 }
 

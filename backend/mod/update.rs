@@ -393,10 +393,14 @@ rm -f "$backup"
 pub async fn handle(payload: &Value) -> Result<Value, String> {
     match payload["cmd"].as_str().unwrap_or("check") {
         "__health__" => Ok(json!({"status": "ready", "module": "update"})),
+        "version" => Ok(json!({
+            "version": current_version().to_string(),
+            "platform_asset": asset_name().ok()
+        })),
         "check" => check().await,
         "install" => install().await,
         "restart" => schedule_restart().await,
-        _ => Err("Supported update commands: check, install, restart".to_string()),
+        _ => Err("Supported update commands: version, check, install, restart".to_string()),
     }
 }
 

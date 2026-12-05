@@ -6,9 +6,55 @@ use std::path::Path;
 pub fn handle(cache_dir: &Path, payload: &Value) -> Result<Value, String> {
     match payload["cmd"].as_str() {
         Some("clear") => clear(cache_dir),
+        Some("stats") => stats(cache_dir),
         Some(command) => Err(format!("Unsupported cache command: {command}")),
-        None => Err("Cache request requires a string `cmd`".to_string()),
+        None => Err("Cache request requires a string `cmd` (clear or stats)".to_string()),
     }
+}
+
+fn stats(cache_dir: &Path) -> Result<Value, String> {
+    match fs::metadata(cache_dir) {
+        Ok(metadata) if metadata.is_dir() => {}
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            return Ok(json!({ "files": 0, "directories": 0, "bytes": 0 }));
+        }
+        Ok(_) => return Err("Cache path is not a directory".to_string()),
+        Err(error) => return Err(format!("Failed to inspect cache directory: {error}")),
+    }
+
+    fn accumulate(
+        path: &Path,
+        files: &mut u64,
+        directories: &mut u64,
+        bytes: &mut u64,
+    ) -> Result<(), String> {
+        for entry in fs::read_dir(path)
+            .map_err(|error| format!("Failed to read cache directory: {error}"))?
+        {
+            let entry = entry.map_err(|error| format!("Failed to read cache entry: {error}"))?;
+            let file_type = entry
+                .file_type()
+                .map_err(|error| format!("Failed to inspect cache entry: {error}"))?;
+            if file_type.is_file() {
+                *files += 1;
+                *bytes += entry
+                    .metadata()
+                    .map_err(|error| format!("Failed to inspect cache entry: {error}"))?
+                    .len();
+            } else if file_type.is_dir() {
+                *directories += 1;
+                accumulate(&entry.path(), files, directories, bytes)?;
+            }
+        }
+        Ok(())
+    }
+
+    let mut files = 0_u64;
+    let mut directories = 0_u64;
+    let mut total_bytes = 0_u64;
+    accumulate(cache_dir, &mut files, &mut directories, &mut total_bytes)?;
+
+    Ok(json!({ "files": files, "directories": directories, "bytes": total_bytes }))
 }
 
 fn clear(cache_dir: &Path) -> Result<Value, String> {
@@ -98,5 +144,20 @@ mod tests {
 
         assert_eq!(response["status"], "cleared");
         assert_eq!(response["entries_removed"], 0);
+    }
+
+    #[test]
+    fn reports_recursive_cache_usage() {
+        let cache_dir = unique_temp_dir();
+        fs::create_dir_all(cache_dir.join("nested")).unwrap();
+        fs::write(cache_dir.join("root.tmp"), b"root").unwrap();
+        fs::write(cache_dir.join("nested").join("child.tmp"), b"child").unwrap();
+
+        let response = handle(&cache_dir, &json!({ "cmd": "stats" })).unwrap();
+
+        assert_eq!(response["files"], 2);
+        assert_eq!(response["directories"], 1);
+        assert_eq!(response["bytes"], 9);
+        fs::remove_dir_all(cache_dir).unwrap();
     }
 }

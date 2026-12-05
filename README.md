@@ -106,11 +106,10 @@ compiler must be installed on the computer that runs MFEP.
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/ruby/ruby-original.svg" width="20" height="20" alt="Ruby"> Ruby | `.rb` | Ruby |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/lua/lua-original.svg" width="20" height="20" alt="Lua"> Lua | `.lua` | Lua |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/haskell/haskell-original.svg" width="20" height="20" alt="Haskell"> Haskell | `.hs` | `runghc` |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/rust/rust-original.svg" width="20" height="20" alt="Rust"> Rust | `.rs` | `cargo` 
 
-Rust is used to implement the kernel. `.rs` files are not dynamically loaded as
-source modules. The built-in cache action is implemented in Rust at
-`backend/mod/cache.rs` and compiled into the kernel.
 
+<div align="left">
 
 ## Build and run
 
@@ -274,9 +273,17 @@ Built-in actions include:
 | `kernel_ready` | `{}` | Report kernel readiness and active modules |
 | `kernel_modules` | `{}` | List loaded modules |
 | `kernel_stats` | `{}` | Read application resource metrics |
-| `cache` | `{"cmd":"clear"}` | Remove all entries inside the cache directory |
-| `log` | `{"cmd":"write","message":"Started"}` | Write, read, export, or clear application logs |
-| `update` | `{"cmd":"check"}` | Check, stage, or restart into a GitHub release update |
+| `cache` | `{"cmd":"stats"}` | Report recursive cache file, directory, and byte totals; `clear` removes cache entries |
+| `log` | `{"cmd":"read","level":"ERROR","source":"kernel","limit":50}` | Read or export logs with optional level/source filters; also supports `write` and `clear` |
+| `update` | `{"cmd":"version"}` | Report the installed version and compatible asset; also supports check, install, and restart |
+
+The `files` module supports `stat` for file metadata, and the `serial` module
+supports read-only `read` requests with configurable `timeout_ms` and `max_bytes`.
+The Wi-Fi module's `status` command reports the local wireless interface without
+scanning for networks. USB device listings include device class, subclass, and
+protocol information.
+The network diagnostics module also supports `resolve` for DNS lookups, and the
+connector's `status` command checks whether the kernel responds.
 
 Custom module actions use the module filename stem, such as `hello`. The
 `cache`, `log`, and `update` actions are built into the kernel and cannot be

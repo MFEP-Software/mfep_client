@@ -21,6 +21,10 @@ fn main() {
         }
 
         let response = match cmd {
+            "status" => match forward_to_kernel("kernel_ready", json!({})) {
+                Ok(response) => response,
+                Err(error) => json!({ "error": error }),
+            },
             "ping" | "heartbeat" => {
                 let ts = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
@@ -40,7 +44,7 @@ fn main() {
                     Err(e) => json!({ "error": e }),
                 }
             }
-            _ => json!({ "addon": "connector", "commands": ["ping", "heartbeat", "forward"] }),
+            _ => json!({ "addon": "connector", "commands": ["status", "ping", "heartbeat", "forward"] }),
         };
 
         writeln!(stdout, "{}", response).unwrap();

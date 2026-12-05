@@ -13,7 +13,7 @@ use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
-fn english_io_error(error: &std::io::Error) -> String {
+fn io_error(error: &std::io::Error) -> String {
     match error.raw_os_error() {
         Some(193) => "Executable format is not valid for this operating system (OS error 193)".to_string(),
         Some(10048) => "Address is already in use (OS error 10048)".to_string(),
@@ -52,7 +52,7 @@ pub fn find_directory_module_entry(module_dir: &Path) -> Result<Option<PathBuf>,
     }
 
     let mut source_files = fs::read_dir(&src_dir)
-        .map_err(|error| english_io_error(&error))?
+        .map_err(|error| io_error(&error))?
         .filter_map(Result::ok)
         .map(|entry| entry.path())
         .filter(|path| path.is_file())
@@ -440,7 +440,7 @@ impl ModuleManager {
                         .parent()
                         .ok_or("Go module has no src directory")?;
                     let mut sources = fs::read_dir(source_dir)
-                        .map_err(|error| english_io_error(&error))?
+                        .map_err(|error| io_error(&error))?
                         .filter_map(Result::ok)
                         .map(|entry| entry.path())
                         .filter(|candidate| {
@@ -528,7 +528,7 @@ impl ModuleManager {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|e| format!("Spawn error {}: {}", name, english_io_error(&e)))?;
+            .map_err(|e| format!("Spawn error {}: {}", name, io_error(&e)))?;
 
         let pid = child.id().unwrap_or(0);
         let stdin = child.stdin.take().ok_or("No stdin")?;
@@ -589,7 +589,7 @@ impl ModuleManager {
         ext: &str,
     ) -> Result<Command, String> {
         let build_dir = Path::new(&self.data_dir).join("mod_build");
-        fs::create_dir_all(&build_dir).map_err(|error| english_io_error(&error))?;
+        fs::create_dir_all(&build_dir).map_err(|error| io_error(&error))?;
         let executable = build_dir.join(if cfg!(windows) {
             format!("{}.exe", name)
         } else {
@@ -605,7 +605,7 @@ impl ModuleManager {
             .ok_or("Module source has no parent directory")?;
         let mut sources = if source_is_in_module_src(source_path) {
             fs::read_dir(source_dir)
-                .map_err(|error| english_io_error(&error))?
+                .map_err(|error| io_error(&error))?
                 .filter_map(Result::ok)
                 .map(|entry| entry.path())
                 .filter(|candidate| {
@@ -664,11 +664,11 @@ impl ModuleManager {
             .join(name)
             .join("java");
         if output_dir.exists() {
-            fs::remove_dir_all(&output_dir).map_err(|error| english_io_error(&error))?;
+            fs::remove_dir_all(&output_dir).map_err(|error| io_error(&error))?;
         }
-        fs::create_dir_all(&output_dir).map_err(|error| english_io_error(&error))?;
+        fs::create_dir_all(&output_dir).map_err(|error| io_error(&error))?;
         let mut sources = collect_files_recursively(source_dir)
-            .map_err(|error| english_io_error(&error))?
+            .map_err(|error| io_error(&error))?
             .into_iter()
             .filter(|path| {
                 path.extension()
@@ -740,22 +740,22 @@ impl ModuleManager {
     async fn build_csharp_module(&self, name: &str, source_path: &Path) -> Result<Command, String> {
         let project_dir = Path::new(&self.data_dir).join("mod_build").join(name);
         let output_dir = project_dir.join("output");
-        fs::create_dir_all(&project_dir).map_err(|error| english_io_error(&error))?;
-        fs::create_dir_all(&output_dir).map_err(|error| english_io_error(&error))?;
+        fs::create_dir_all(&project_dir).map_err(|error| io_error(&error))?;
+        fs::create_dir_all(&output_dir).map_err(|error| io_error(&error))?;
         let project_name = format!("{}.csproj", name);
         let project_path = project_dir.join(&project_name);
         let copied_sources = project_dir.join("src");
         if copied_sources.exists() {
-            fs::remove_dir_all(&copied_sources).map_err(|error| english_io_error(&error))?;
+            fs::remove_dir_all(&copied_sources).map_err(|error| io_error(&error))?;
         }
-        fs::create_dir_all(&copied_sources).map_err(|error| english_io_error(&error))?;
+        fs::create_dir_all(&copied_sources).map_err(|error| io_error(&error))?;
         if source_is_in_module_src(source_path) {
             let source_root = source_path
                 .ancestors()
                 .find(|ancestor| ancestor.file_name().and_then(|name| name.to_str()) == Some("src"))
                 .ok_or("C# module source is not under src")?;
             for source in collect_files_recursively(source_root)
-                .map_err(|error| english_io_error(&error))?
+                .map_err(|error| io_error(&error))?
                 .into_iter()
                 .filter(|path| {
                     path.extension()
@@ -768,19 +768,19 @@ impl ModuleManager {
                     .map_err(|error| error.to_string())?;
                 let destination = copied_sources.join(relative);
                 if let Some(parent) = destination.parent() {
-                    fs::create_dir_all(parent).map_err(|error| english_io_error(&error))?;
+                    fs::create_dir_all(parent).map_err(|error| io_error(&error))?;
                 }
-                fs::copy(&source, destination).map_err(|error| english_io_error(&error))?;
+                fs::copy(&source, destination).map_err(|error| io_error(&error))?;
             }
         } else {
             fs::copy(source_path, copied_sources.join("Program.cs"))
-                .map_err(|error| english_io_error(&error))?;
+                .map_err(|error| io_error(&error))?;
         }
         let project = format!(
             "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><EnableDefaultCompileItems>false</EnableDefaultCompileItems><AssemblyName>{}</AssemblyName></PropertyGroup><ItemGroup><Compile Include=\"src/**/*.cs\" /></ItemGroup></Project>",
             name
         );
-        fs::write(&project_path, project).map_err(|error| english_io_error(&error))?;
+        fs::write(&project_path, project).map_err(|error| io_error(&error))?;
 
         let output = Command::new("dotnet")
             .arg("build")
@@ -861,15 +861,15 @@ impl ModuleManager {
             .stdin
             .write_all(req_str.as_bytes())
             .await
-            .map_err(|e| english_io_error(&e))?;
-        module.stdin.flush().await.map_err(|e| english_io_error(&e))?;
+            .map_err(|e| io_error(&e))?;
+        module.stdin.flush().await.map_err(|e| io_error(&e))?;
 
         let mut line = String::new();
         module
             .stdout
             .read_line(&mut line)
             .await
-            .map_err(|e| english_io_error(&e))?;
+            .map_err(|e| io_error(&e))?;
 
         serde_json::from_str(&line).map_err(|_| format!("Invalid response: {}", line.trim()))
     }

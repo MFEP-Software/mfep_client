@@ -26,32 +26,63 @@ fn main() {
                 }
                 Err(e) => json!({ "error": e.to_string() }),
             },
-            "send_read" => {
+            "read" | "send_read" => {
                 let port_name = req["port"].as_str().unwrap_or("COM3");
-                let baud = req["baud"].as_u64().unwrap_or(115200) as u32;
-                let data = req["data"].as_str().unwrap_or("");
-
-                match serialport::new(port_name, baud)
-                    .timeout(Duration::from_millis(300))
-                    .open()
-                {
-                    Ok(mut port) => {
-                        let _ = port.write_all(data.as_bytes());
-                        let mut buf = vec![0u8; 1024];
-                        let n = port.read(&mut buf).unwrap_or(0);
-                        json!({
-                            "port": port_name,
-                            "received_text": String::from_utf8_lossy(&buf[..n]),
-                            "received_bytes": &buf[..n]
-                        })
+                let baud = req["baud"].as_u64().unwrap_or(115200);
+                let timeout_ms = req["timeout_ms"].as_u64().unwrap_or(300).clamp(1, 60_000);
+                let max_bytes = req["max_bytes"].as_u64().unwrap_or(1024).clamp(1, 4096) as usize;
+                if baud == 0 || baud > u32::MAX as u64 {
+                    json!({ "error": "baud must be between 1 and 4294967295" })
+                } else {
+                    match serialport::new(port_name, baud as u32)
+                        .timeout(Duration::from_millis(timeout_ms))
+                        .open()
+                    {
+                        Ok(mut port) => {
+                            if cmd == "send_read" {
+                                let data = req["data"].as_str().unwrap_or("");
+                                if let Err(error) = port.write_all(data.as_bytes()) {
+                                    json!({ "error": format!("Could not write to {}: {}", port_name, error) })
+                                } else {
+                                    read_response(&mut port, port_name, max_bytes, timeout_ms)
+                                }
+                            } else {
+                                read_response(&mut port, port_name, max_bytes, timeout_ms)
+                            }
+                        }
+                        Err(error) => json!({ "error": error.to_string() }),
                     }
-                    Err(e) => json!({ "error": e.to_string() }),
                 }
             }
-            _ => json!({ "addon": "serial", "commands": ["ports", "send_read"] }),
+            _ => json!({ "addon": "serial", "commands": ["ports", "read", "send_read"] }),
         };
 
         writeln!(stdout, "{}", response).unwrap();
         stdout.flush().unwrap();
+    }
+}
+
+fn read_response(
+    port: &mut Box<dyn serialport::SerialPort>,
+    port_name: &str,
+    max_bytes: usize,
+    timeout_ms: u64,
+) -> Value {
+    let mut buffer = vec![0_u8; max_bytes];
+    match port.read(&mut buffer) {
+        Ok(bytes_read) => json!({
+            "port": port_name,
+            "timed_out": false,
+            "received_text": String::from_utf8_lossy(&buffer[..bytes_read]),
+            "received_bytes": &buffer[..bytes_read]
+        }),
+        Err(error) if error.kind() == std::io::ErrorKind::TimedOut => json!({
+            "port": port_name,
+            "timed_out": true,
+            "timeout_ms": timeout_ms,
+            "received_text": "",
+            "received_bytes": []
+        }),
+        Err(error) => json!({ "error": format!("Could not read from {}: {}", port_name, error) }),
     }
 }

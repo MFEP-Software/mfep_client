@@ -31,6 +31,9 @@ fn main() {
                                 "address": d.address(),
                                 "vid": format!("0x{:04X}", desc.vendor_id()),
                                 "pid": format!("0x{:04X}", desc.product_id()),
+                                "class": desc.class_code(),
+                                "subclass": desc.sub_class_code(),
+                                "protocol": desc.protocol_code(),
                             }))
                         })
                         .collect();

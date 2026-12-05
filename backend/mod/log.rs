@@ -64,14 +64,28 @@ pub fn handle(data_dir: &str, payload: &Value) -> Result<Value, String> {
                 .lines()
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(|error| io_error("read", &error))?;
-            let entries = lines
+            let level_filter = payload["level"].as_str().map(str::to_uppercase);
+            let source_filter = payload["source"].as_str();
+            let parsed_entries = lines
                 .iter()
-                .rev()
-                .take(limit)
-                .rev()
                 .map(|line| serde_json::from_str::<Value>(line))
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(|error| format!("Application log contains invalid JSON: {}", error))?;
+            let entries = parsed_entries
+                .into_iter()
+                .rev()
+                .filter(|entry| {
+                    level_filter
+                        .as_deref()
+                        .map_or(true, |level| entry["level"].as_str() == Some(level))
+                        && source_filter
+                            .map_or(true, |source| entry["source"].as_str() == Some(source))
+                })
+                .take(limit)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect::<Vec<_>>();
             if command == "export" {
                 return Ok(json!({
                     "entries": entries,
@@ -111,6 +125,19 @@ mod tests {
         let read = handle(&data_dir, &json!({"cmd": "read", "limit": 1})).unwrap();
         assert_eq!(read["entries"].as_array().unwrap().len(), 1);
         assert_eq!(read["entries"][0]["level"], "WARN");
+
+        handle(
+            &data_dir,
+            &json!({"cmd": "write", "level": "ERROR", "source": "kernel", "message": "Second message"}),
+        )
+        .unwrap();
+        let filtered = handle(
+            &data_dir,
+            &json!({"cmd": "read", "level": "error", "source": "kernel"}),
+        )
+        .unwrap();
+        assert_eq!(filtered["entries"].as_array().unwrap().len(), 1);
+        assert_eq!(filtered["entries"][0]["message"], "Second message");
 
         handle(&data_dir, &json!({"cmd": "clear"})).unwrap();
         let read = handle(&data_dir, &json!({"cmd": "read"})).unwrap();
