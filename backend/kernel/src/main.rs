@@ -56,8 +56,6 @@ async fn main() {
         ts, boot_info.os, boot_info.arch, boot_info.py_cmd
     ));
 
-    let libs_ok = verify_and_install_libs(&boot_info, &mut boot_logs);
-
     let runtime_dir = env::temp_dir().join(format!("mfep_sys_{}", std::process::id()));
     let mod_dir = runtime_dir.join("mod");
     let _ = fs::create_dir_all(&mod_dir);
@@ -98,6 +96,19 @@ async fn main() {
         boot_logs.push(format!("MOD COPY ERROR: {}", error));
     }
 
+    let toolchains_ok =
+        match modules::prepare_toolchains(&mod_dir.to_string_lossy(), &data_dir, true).await {
+            Ok(entries) => {
+                boot_logs.extend(entries);
+                true
+            }
+            Err(error) => {
+                boot_logs.push(format!("TOOLCHAIN SETUP ERROR: {}", error));
+                false
+            }
+        };
+    let libs_ok = verify_and_install_libs(&boot_info, &data_dir, &mut boot_logs);
+
     let mut kernel = Kernel::new(
         &mod_dir.to_string_lossy(),
         &cache_dir,
@@ -115,7 +126,7 @@ async fn main() {
         }
     }
 
-    let backend_ready = libs_ok && all_mods_ok;
+    let backend_ready = toolchains_ok && libs_ok && all_mods_ok;
     boot_logs.push(format!("BACKEND_READY = {}", backend_ready));
     write_system_log(&data_dir, &boot_logs);
 
@@ -238,8 +249,39 @@ fn detect_system_environment() -> SystemBootInfo {
     }
 }
 
-fn verify_and_install_libs(info: &SystemBootInfo, logs: &mut Vec<String>) -> bool {
-    if Command::new(&info.py_cmd).arg("--version").output().is_err() {
+fn verify_and_install_libs(info: &SystemBootInfo, data_dir: &str, logs: &mut Vec<String>) -> bool {
+    let python_site_packages = Path::new(data_dir)
+        .join("lib")
+        .join("python")
+        .join("site-packages");
+    if let Err(error) = fs::create_dir_all(&python_site_packages) {
+        logs.push(format!(
+            "LIB SETUP ERROR: could not create local Python package directory ({})",
+            io_error(&error)
+        ));
+        return false;
+    }
+
+    let current_pythonpath = env::var_os("PYTHONPATH").unwrap_or_default();
+    let pythonpath = match env::join_paths(
+        std::iter::once(python_site_packages.clone()).chain(env::split_paths(&current_pythonpath)),
+    ) {
+        Ok(path) => path,
+        Err(error) => {
+            logs.push(format!(
+                "LIB SETUP ERROR: invalid Python package path ({})",
+                error
+            ));
+            return false;
+        }
+    };
+    env::set_var("PYTHONPATH", pythonpath);
+
+    if !Command::new(&info.py_cmd)
+        .arg("--version")
+        .output()
+        .is_ok_and(|output| output.status.success())
+    {
         logs.push(format!("ERROR: '{}' not found in PATH", info.py_cmd));
         return false;
     }
@@ -255,9 +297,20 @@ fn verify_and_install_libs(info: &SystemBootInfo, logs: &mut Vec<String>) -> boo
                 logs.push(format!("LIB CHECK [{}]: already installed", lib));
             }
             _ => {
-                logs.push(format!("LIB INSTALL [{}]: installing via {}", lib, info.pip_cmd));
+                logs.push(format!(
+                    "LIB INSTALL [{}]: installing locally via {}",
+                    lib, info.pip_cmd
+                ));
                 let install = Command::new(&info.py_cmd)
-                    .args(["-m", "pip", "install", lib])
+                    .args([
+                        "-m",
+                        "pip",
+                        "install",
+                        "--disable-pip-version-check",
+                        "--target",
+                    ])
+                    .arg(&python_site_packages)
+                    .arg(lib)
                     .output();
 
                 match install {

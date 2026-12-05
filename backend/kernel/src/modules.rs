@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
+use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -25,6 +26,650 @@ fn io_error(error: &std::io::Error) -> String {
         Some(code) => format!("I/O error (OS error {})", code),
         None => format!("I/O error: {}", error),
     }
+}
+
+struct ToolchainSpec {
+    extension: &'static str,
+    tool: &'static str,
+    version: &'static str,
+    executable_groups: &'static [&'static [&'static str]],
+}
+
+const TOOLCHAINS: &[ToolchainSpec] = &[
+    ToolchainSpec {
+        extension: "py",
+        tool: "python",
+        version: "3.13",
+        executable_groups: &[&["python", "python3"]],
+    },
+    ToolchainSpec {
+        extension: "js",
+        tool: "node",
+        version: "22",
+        executable_groups: &[&["node"]],
+    },
+    ToolchainSpec {
+        extension: "mjs",
+        tool: "node",
+        version: "22",
+        executable_groups: &[&["node"]],
+    },
+    ToolchainSpec {
+        extension: "cjs",
+        tool: "node",
+        version: "22",
+        executable_groups: &[&["node"]],
+    },
+    ToolchainSpec {
+        extension: "java",
+        tool: "java",
+        version: "21",
+        executable_groups: &[&["java"], &["javac"]],
+    },
+    ToolchainSpec {
+        extension: "go",
+        tool: "go",
+        version: "1.25",
+        executable_groups: &[&["go"]],
+    },
+    ToolchainSpec {
+        extension: "c",
+        tool: "clang",
+        version: "18",
+        executable_groups: &[&["gcc", "clang"]],
+    },
+    ToolchainSpec {
+        extension: "cc",
+        tool: "clang",
+        version: "18",
+        executable_groups: &[&["g++", "clang++"]],
+    },
+    ToolchainSpec {
+        extension: "cpp",
+        tool: "clang",
+        version: "18",
+        executable_groups: &[&["g++", "clang++"]],
+    },
+    ToolchainSpec {
+        extension: "cxx",
+        tool: "clang",
+        version: "18",
+        executable_groups: &[&["g++", "clang++"]],
+    },
+    ToolchainSpec {
+        extension: "cs",
+        tool: "dotnet",
+        version: "8",
+        executable_groups: &[&["dotnet"]],
+    },
+    ToolchainSpec {
+        extension: "rb",
+        tool: "ruby",
+        version: "3.4",
+        executable_groups: &[&["ruby"]],
+    },
+    ToolchainSpec {
+        extension: "lua",
+        tool: "lua",
+        version: "5.4",
+        executable_groups: &[&["lua"]],
+    },
+    ToolchainSpec {
+        extension: "hs",
+        tool: "ghc",
+        version: "9.10",
+        executable_groups: &[&["ghc"]],
+    },
+    ToolchainSpec {
+        extension: "rs",
+        tool: "rust",
+        version: "stable",
+        executable_groups: &[&["rustc"], &["cargo"]],
+    },
+];
+
+fn toolchain_for_extension(extension: &str) -> Option<&'static ToolchainSpec> {
+    TOOLCHAINS
+        .iter()
+        .find(|toolchain| toolchain.extension.eq_ignore_ascii_case(extension))
+}
+
+fn mise_tool_config(missing: &[&ToolchainSpec]) -> String {
+    let mut config = String::from("[tools]\n");
+    for toolchain in missing {
+        if toolchain.tool == "lua" {
+            config.push_str(&format!(
+                "lua = {{ version = \"{}\", depends = [\"make\"] }}\nmake = \"latest\"\n",
+                toolchain.version
+            ));
+        } else {
+            config.push_str(&format!("{} = \"{}\"\n", toolchain.tool, toolchain.version));
+        }
+    }
+    config
+}
+
+fn toolchain_is_available(toolchain: &ToolchainSpec) -> bool {
+    if toolchain.tool == "dotnet" {
+        return std::process::Command::new("dotnet")
+            .arg("--list-sdks")
+            .output()
+            .is_ok_and(|output| {
+                output.status.success() && dotnet_sdk_list_has_entries(&output.stdout)
+            });
+    }
+
+    toolchain.executable_groups.iter().all(|alternatives| {
+        alternatives
+            .iter()
+            .any(|executable| program_available(executable))
+    })
+}
+
+fn dotnet_sdk_list_has_entries(output: &[u8]) -> bool {
+    String::from_utf8_lossy(output)
+        .lines()
+        .any(|line| !line.trim().is_empty())
+}
+
+fn program_available(executable: &str) -> bool {
+    std::process::Command::new(executable)
+        .arg("--version")
+        .output()
+        .is_ok_and(|output| output.status.success())
+}
+
+fn module_toolchain_extensions(directory: &Path) -> Result<HashSet<String>, String> {
+    let entries = fs::read_dir(directory)
+        .map_err(|error| format!("Could not inspect module directory: {}", io_error(&error)))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| format!("Could not inspect module entry: {}", io_error(&error)))?;
+    let directory_names = entries
+        .iter()
+        .filter_map(|entry| {
+            let path = entry.path();
+            (path.is_dir()
+                && path.file_name().and_then(|name| name.to_str()) != Some("bin")
+                && path.join("src").is_dir())
+            .then(|| path.file_name()?.to_str().map(str::to_string))
+            .flatten()
+        })
+        .collect::<HashSet<_>>();
+    let mut extensions = HashSet::new();
+
+    for entry in entries {
+        let path = entry.path();
+        if path.is_file() {
+            let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) else {
+                continue;
+            };
+            if directory_names.contains(stem) {
+                continue;
+            }
+            if let Some(extension) = path.extension().and_then(|extension| extension.to_str()) {
+                if is_supported_source_extension(extension) {
+                    if let Some(toolchain) = toolchain_for_extension(extension) {
+                        extensions.insert(toolchain.extension.to_string());
+                    }
+                }
+            }
+        } else if path.is_dir() && path.file_name().and_then(|name| name.to_str()) != Some("bin") {
+            if let Some(source) = find_directory_module_entry(&path)? {
+                if let Some(extension) = source.extension().and_then(|extension| extension.to_str())
+                {
+                    if let Some(toolchain) = toolchain_for_extension(extension) {
+                        extensions.insert(toolchain.extension.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(extensions)
+}
+
+pub async fn prepare_toolchains(
+    modules_dir: &str,
+    data_dir: &str,
+    include_python: bool,
+) -> Result<Vec<String>, String> {
+    let lib_dir = Path::new(data_dir).join("lib");
+    activate_local_ghcup(&lib_dir)?;
+
+    let mut extensions = module_toolchain_extensions(Path::new(modules_dir))?;
+    if include_python {
+        extensions.insert("py".to_string());
+    }
+
+    let ghc_missing = extensions.contains("hs")
+        && !toolchain_is_available(toolchain_for_extension("hs").unwrap());
+    let mut missing = TOOLCHAINS
+        .iter()
+        .filter(|toolchain| {
+            toolchain.tool != "ghc"
+                && extensions.contains(toolchain.extension)
+                && !toolchain_is_available(toolchain)
+        })
+        .collect::<Vec<_>>();
+    missing.sort_by_key(|toolchain| toolchain.tool);
+    missing.dedup_by_key(|toolchain| toolchain.tool);
+
+    let mut logs = Vec::new();
+    if ghc_missing {
+        ensure_ghc(&lib_dir).await?;
+        logs.push("TOOLCHAIN [ghc]: installed locally via GHCup (9.10)".to_string());
+    }
+
+    if missing.is_empty() {
+        logs.extend(
+            extensions
+                .iter()
+                .filter_map(|extension| toolchain_for_extension(extension))
+                .filter(|toolchain| toolchain_is_available(toolchain))
+                .map(|toolchain| format!("TOOLCHAIN [{}]: available on PATH", toolchain.tool)),
+        );
+        logs.sort();
+        logs.dedup();
+        return Ok(logs);
+    }
+
+    let bin_dir = lib_dir.join("bin");
+    fs::create_dir_all(&bin_dir).map_err(|error| {
+        format!(
+            "Could not create local toolchain directory: {}",
+            io_error(&error)
+        )
+    })?;
+    let mise_path = ensure_mise(&bin_dir).await?;
+    let config_path = lib_dir.join("mise.toml");
+    fs::write(&config_path, mise_tool_config(&missing)).map_err(|error| {
+        format!(
+            "Could not write local toolchain config: {}",
+            io_error(&error)
+        )
+    })?;
+
+    let mise_data_dir = lib_dir.join("mise-data");
+    let mise_config_dir = lib_dir.join("mise-config");
+    fs::create_dir_all(&mise_data_dir).map_err(|error| {
+        format!(
+            "Could not create local Mise data directory: {}",
+            io_error(&error)
+        )
+    })?;
+    fs::create_dir_all(&mise_config_dir).map_err(|error| {
+        format!(
+            "Could not create local Mise config directory: {}",
+            io_error(&error)
+        )
+    })?;
+
+    let needs_mise_make = missing.iter().any(|toolchain| toolchain.tool == "lua")
+        && !program_available("make");
+    let mut install = tokio::process::Command::new(&mise_path);
+    if needs_mise_make {
+        install
+            .args(["exec", "make", "--"])
+            .arg(&mise_path)
+            .arg("install");
+    } else {
+        install.arg("install");
+    }
+    install
+        .current_dir(&lib_dir)
+        .env("MISE_DATA_DIR", &mise_data_dir)
+        .env("MISE_CONFIG_DIR", &mise_config_dir)
+        .env("MISE_CONFIG_FILE", &config_path)
+        .env("MISE_YES", "1");
+    let output = install.output().await.map_err(|error| {
+        format!(
+            "Could not start Mise toolchain installation: {}",
+            io_error(&error)
+        )
+    })?;
+    if !output.status.success() {
+        return Err(format!(
+            "Mise could not install required toolchains: {}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+
+    let mut env_command = tokio::process::Command::new(&mise_path);
+    env_command
+        .args(["env", "--json"])
+        .current_dir(&lib_dir)
+        .env("MISE_DATA_DIR", &mise_data_dir)
+        .env("MISE_CONFIG_DIR", &mise_config_dir)
+        .env("MISE_CONFIG_FILE", &config_path)
+        .env("MISE_YES", "1");
+    let env_output = env_command.output().await.map_err(|error| {
+        format!(
+            "Could not read local Mise environment: {}",
+            io_error(&error)
+        )
+    })?;
+    if !env_output.status.success() {
+        return Err(format!(
+            "Mise could not prepare the toolchain environment: {}",
+            String::from_utf8_lossy(&env_output.stderr)
+        ));
+    }
+    let variables: Value = serde_json::from_slice(&env_output.stdout)
+        .map_err(|error| format!("Mise returned invalid environment JSON: {}", error))?;
+    let variables = variables
+        .as_object()
+        .ok_or("Mise returned an invalid environment object")?;
+    for (name, value) in variables {
+        if let Some(value) = value.as_str() {
+            env::set_var(name, value);
+        }
+    }
+    env::set_var("MISE_DATA_DIR", &mise_data_dir);
+    env::set_var("MISE_CONFIG_DIR", &mise_config_dir);
+    env::set_var("MISE_CONFIG_FILE", &config_path);
+
+    logs.extend(
+        missing
+            .iter()
+            .map(|toolchain| {
+                format!(
+                    "TOOLCHAIN [{}]: installed locally via Mise ({})",
+                    toolchain.tool, toolchain.version
+                )
+            })
+            .collect::<Vec<_>>(),
+    );
+    Ok(logs)
+}
+
+fn ghcup_paths(lib_dir: &Path) -> Result<(PathBuf, PathBuf), String> {
+    let prefix = lib_dir.join("ghcup-local");
+    if cfg!(windows) {
+        Ok((prefix.clone(), prefix.join("ghcup").join("bin")))
+    } else if cfg!(target_os = "linux") {
+        Ok((prefix.clone(), prefix.join(".ghcup").join("bin")))
+    } else {
+        Err("Automatic GHCup installation supports Windows and Linux only".to_string())
+    }
+}
+
+fn activate_local_ghcup(lib_dir: &Path) -> Result<(), String> {
+    if !cfg!(windows) && !cfg!(target_os = "linux") {
+        return Ok(());
+    }
+    let (prefix, bin_dir) = ghcup_paths(lib_dir)?;
+    let ghcup_executable = bin_dir.join(if cfg!(windows) { "ghcup.exe" } else { "ghcup" });
+    if !ghcup_executable.is_file() {
+        return Ok(());
+    }
+
+    env::set_var("GHCUP_INSTALL_BASE_PREFIX", &prefix);
+    if cfg!(windows) {
+        env::set_var("GHCUP_MSYS2", prefix.join("ghcup").join("msys64"));
+        env::set_var("GHCUP_MSYS2_ENV", "CLANG64");
+    }
+    prepend_path(&bin_dir)
+}
+
+fn prepend_path(directory: &Path) -> Result<(), String> {
+    let current = env::var_os("PATH").unwrap_or_default();
+    let mut paths = vec![directory.to_path_buf()];
+    paths.extend(env::split_paths(&current).filter(|path| path != directory));
+    let path = env::join_paths(paths)
+        .map_err(|error| format!("Could not prepare local toolchain PATH: {}", error))?;
+    env::set_var("PATH", path);
+    Ok(())
+}
+
+async fn ensure_ghc(lib_dir: &Path) -> Result<(), String> {
+    let (prefix, bin_dir) = ghcup_paths(lib_dir)?;
+    fs::create_dir_all(&bin_dir).map_err(|error| {
+        format!(
+            "Could not create local GHCup directory: {}",
+            io_error(&error)
+        )
+    })?;
+    let ghcup_executable = bin_dir.join(if cfg!(windows) { "ghcup.exe" } else { "ghcup" });
+    if !ghcup_executable.is_file() {
+        let client = reqwest::Client::builder()
+            .user_agent("MFEP-Toolchain-Installer")
+            .timeout(Duration::from_secs(60))
+            .build()
+            .map_err(|error| format!("Could not create GHCup download client: {}", error))?;
+        let (url, script_name) = if cfg!(windows) {
+            (
+                "https://www.haskell.org/ghcup/sh/bootstrap-haskell.ps1",
+                format!("ghcup-bootstrap-{}.ps1", std::process::id()),
+            )
+        } else {
+            (
+                "https://get-ghcup.haskell.org",
+                format!("ghcup-bootstrap-{}.sh", std::process::id()),
+            )
+        };
+        let script = client
+            .get(url)
+            .send()
+            .await
+            .map_err(|error| format!("Could not download official GHCup bootstrap: {}", error))?
+            .error_for_status()
+            .map_err(|error| format!("Could not download official GHCup bootstrap: {}", error))?
+            .text()
+            .await
+            .map_err(|error| format!("Could not read official GHCup bootstrap: {}", error))?;
+        let script = if cfg!(windows) {
+            process_local_windows_ghcup_script(&script)?
+        } else {
+            script
+        };
+        let script_path = lib_dir.join(script_name);
+        fs::write(&script_path, script).map_err(|error| {
+            format!(
+                "Could not save GHCup bootstrap script: {}",
+                io_error(&error)
+            )
+        })?;
+
+        let mut bootstrap = if cfg!(windows) {
+            let mut command = tokio::process::Command::new("powershell.exe");
+            command.args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+            ]);
+            command.arg(&script_path).args([
+                "-Minimal",
+                "-InBash",
+                "-DontWriteDesktopShortcuts",
+                "-DontAdjustBashRc",
+                "-InstallDir",
+            ]);
+            command.arg(&prefix);
+            command
+        } else {
+            let mut command = tokio::process::Command::new("sh");
+            command
+                .arg(&script_path)
+                .env("GHCUP_INSTALL_BASE_PREFIX", &prefix)
+                .env("BOOTSTRAP_HASKELL_NONINTERACTIVE", "1")
+                .env("BOOTSTRAP_HASKELL_MINIMAL", "1")
+                .env("BOOTSTRAP_HASKELL_INSTALL_NO_STACK", "1")
+                .env("BOOTSTRAP_HASKELL_ADJUST_BASHRC", "0");
+            command
+        };
+        let output = bootstrap.output().await.map_err(|error| {
+            let _ = fs::remove_file(&script_path);
+            format!(
+                "Could not start official GHCup bootstrap: {}",
+                io_error(&error)
+            )
+        })?;
+        let _ = fs::remove_file(&script_path);
+        if !output.status.success() {
+            return Err(format!(
+                "Official GHCup bootstrap failed: {}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            ));
+        }
+    }
+
+    activate_local_ghcup(lib_dir)?;
+    let ghcup_executable = bin_dir.join(if cfg!(windows) { "ghcup.exe" } else { "ghcup" });
+    if !ghcup_executable.is_file() {
+        return Err(format!(
+            "GHCup bootstrap completed without creating {}",
+            ghcup_executable.display()
+        ));
+    }
+
+    for args in [["install", "ghc", "9.10"], ["set", "ghc", "9.10"]] {
+        let output = tokio::process::Command::new(&ghcup_executable)
+            .args(args)
+            .env("GHCUP_INSTALL_BASE_PREFIX", &prefix)
+            .current_dir(lib_dir)
+            .output()
+            .await
+            .map_err(|error| {
+                format!("Could not start GHCup to install GHC: {}", io_error(&error))
+            })?;
+        if !output.status.success() {
+            return Err(format!(
+                "GHCup could not {} GHC: {}{}",
+                args[0],
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            ));
+        }
+    }
+
+    activate_local_ghcup(lib_dir)?;
+    if !program_available("ghc") {
+        return Err("GHCup finished but ghc is still unavailable".to_string());
+    }
+    Ok(())
+}
+
+fn process_local_windows_ghcup_script(script: &str) -> Result<String, String> {
+    let path_mutation = "Add-EnvPath -Path ('{0}\\bin' -f ([System.IO.Path]::GetFullPath(\"$GhcupDir\"))) -Container 'User'";
+    if !script.contains(path_mutation) {
+        return Err(
+            "Official GHCup installer changed its user PATH setup; refusing an unsafe install"
+                .to_string(),
+        );
+    }
+    let user_env_mutations = "System.EnvironmentVariableTarget]::User";
+    if !script.contains(user_env_mutations) {
+        return Err(
+            "Official GHCup installer changed its user environment setup; refusing an unsafe install"
+                .to_string(),
+        );
+    }
+
+    Ok(script
+        .replace(path_mutation, &path_mutation.replace("'User'", "'Session'"))
+        .replace(
+            user_env_mutations,
+            "System.EnvironmentVariableTarget]::Process",
+        ))
+}
+
+async fn ensure_mise(bin_dir: &Path) -> Result<PathBuf, String> {
+    let local_path = bin_dir.join(if cfg!(windows) { "mise.exe" } else { "mise" });
+    if local_path.is_file()
+        && std::process::Command::new(&local_path)
+            .arg("--version")
+            .output()
+            .is_ok_and(|output| output.status.success())
+    {
+        return Ok(local_path);
+    }
+    if std::process::Command::new("mise")
+        .arg("--version")
+        .output()
+        .is_ok_and(|output| output.status.success())
+    {
+        return Ok(PathBuf::from("mise"));
+    }
+
+    let platform_asset = if cfg!(windows) && cfg!(target_arch = "x86_64") {
+        "windows-x64.exe"
+    } else if cfg!(target_os = "linux") && cfg!(target_arch = "x86_64") {
+        "linux-x64"
+    } else {
+        return Err(
+            "Automatic toolchain installation supports Windows and Linux x86_64 only".to_string(),
+        );
+    };
+    let client = reqwest::Client::builder()
+        .user_agent("MFEP-Toolchain-Installer")
+        .timeout(Duration::from_secs(60))
+        .build()
+        .map_err(|error| format!("Could not create Mise download client: {}", error))?;
+    let release: Value = client
+        .get("https://api.github.com/repos/jdx/mise/releases/latest")
+        .send()
+        .await
+        .map_err(|error| format!("Could not check the official Mise release: {}", error))?
+        .error_for_status()
+        .map_err(|error| format!("Could not check the official Mise release: {}", error))?
+        .json()
+        .await
+        .map_err(|error| format!("Could not parse the official Mise release: {}", error))?;
+    let tag = release["tag_name"]
+        .as_str()
+        .ok_or("The official Mise release did not contain a tag")?;
+    let asset_name = format!("mise-{}-{}", tag, platform_asset);
+    let asset = release["assets"]
+        .as_array()
+        .and_then(|assets| {
+            assets
+                .iter()
+                .find(|asset| asset["name"].as_str() == Some(&asset_name))
+        })
+        .ok_or_else(|| {
+            format!(
+                "The official Mise release has no asset for {}",
+                platform_asset
+            )
+        })?;
+    let url = asset["browser_download_url"]
+        .as_str()
+        .ok_or("The official Mise release asset has no download URL")?;
+    let digest = asset["digest"]
+        .as_str()
+        .and_then(|digest| digest.strip_prefix("sha256:"))
+        .ok_or("The official Mise release asset has no SHA-256 digest")?;
+    let bytes = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|error| format!("Could not download Mise: {}", error))?
+        .error_for_status()
+        .map_err(|error| format!("Could not download Mise: {}", error))?
+        .bytes()
+        .await
+        .map_err(|error| format!("Could not read the Mise download: {}", error))?;
+    if bytes.len() > 100 * 1024 * 1024 {
+        return Err("The Mise download exceeded the 100 MiB safety limit".to_string());
+    }
+    let actual_digest = format!("{:x}", Sha256::digest(&bytes));
+    if actual_digest != digest {
+        return Err("The downloaded Mise executable failed SHA-256 verification".to_string());
+    }
+    fs::write(&local_path, &bytes)
+        .map_err(|error| format!("Could not save local Mise: {}", io_error(&error)))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&local_path, fs::Permissions::from_mode(0o755)).map_err(|error| {
+            format!("Could not make local Mise executable: {}", io_error(&error))
+        })?;
+    }
+    Ok(local_path)
 }
 
 pub fn is_supported_source_extension(ext: &str) -> bool {
@@ -884,10 +1529,13 @@ impl ModuleManager {
         } else {
             name.to_string()
         });
-        let compiler = if matches!(ext, "cpp" | "cc" | "cxx") {
-            "g++"
+        let is_cpp = matches!(ext, "cpp" | "cc" | "cxx");
+        let system_compiler = if is_cpp { "g++" } else { "gcc" };
+        let mise_compiler = if is_cpp { "clang++" } else { "clang" };
+        let compiler = if program_available(system_compiler) {
+            system_compiler
         } else {
-            "gcc"
+            mise_compiler
         };
         let source_dir = source_path
             .parent()
@@ -1250,10 +1898,12 @@ impl ModuleManager {
 #[cfg(test)]
 mod tests {
     use super::{
-        build_fingerprint, find_directory_module_entry, is_supported_source_extension,
-        ModuleManager,
+        build_fingerprint, dotnet_sdk_list_has_entries, find_directory_module_entry,
+        is_supported_source_extension, mise_tool_config, module_toolchain_extensions,
+        process_local_windows_ghcup_script, toolchain_for_extension, ModuleManager, TOOLCHAINS,
     };
     use serde_json::json;
+    use std::collections::HashSet;
     use std::fs;
     use std::process::Command;
 
@@ -1279,8 +1929,84 @@ mod tests {
             "hs", "rs",
         ] {
             assert!(is_supported_source_extension(extension), "{extension}");
+            assert!(
+                toolchain_for_extension(extension).is_some(),
+                "{extension} has no toolchain"
+            );
         }
         assert!(!is_supported_source_extension("md"));
+    }
+
+    #[test]
+    fn provisions_all_ten_toolchain_families() {
+        let configured_tools = TOOLCHAINS
+            .iter()
+            .map(|toolchain| toolchain.tool)
+            .collect::<HashSet<_>>();
+        assert_eq!(
+            configured_tools,
+            HashSet::from([
+                "python", "node", "java", "go", "clang", "dotnet", "ruby", "lua", "ghc", "rust",
+            ])
+        );
+    }
+
+    #[test]
+    fn discovers_toolchains_from_module_entries_not_helper_files() {
+        let root =
+            std::env::temp_dir().join(format!("mfep-toolchain-discovery-{}", std::process::id()));
+        let module_dir = root.join("coolmod");
+        fs::create_dir_all(module_dir.join("src")).unwrap();
+        fs::create_dir_all(root.join("bin")).unwrap();
+        fs::write(module_dir.join("src").join("main.go"), "package main").unwrap();
+        fs::write(
+            module_dir.join("src").join("helper.hs"),
+            "module Helper where",
+        )
+        .unwrap();
+        fs::write(root.join("smoke.py"), "print('ready')").unwrap();
+        fs::write(root.join("bin").join("prebuilt.exe"), "").unwrap();
+
+        let extensions = module_toolchain_extensions(&root).unwrap();
+        assert_eq!(
+            extensions,
+            HashSet::from(["go".to_string(), "py".to_string()])
+        );
+        assert_eq!(toolchain_for_extension("rs").unwrap().tool, "rust");
+        assert_eq!(toolchain_for_extension("hs").unwrap().tool, "ghc");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn ghcup_bootstrap_keeps_windows_environment_changes_process_local() {
+        let script = r#"Add-EnvPath -Path ('{0}\bin' -f ([System.IO.Path]::GetFullPath("$GhcupDir"))) -Container 'User'
+[Environment]::SetEnvironmentVariable("CABAL_DIR", $path, [System.EnvironmentVariableTarget]::User)"#;
+
+        let processed = process_local_windows_ghcup_script(script).unwrap();
+
+        assert!(processed.contains("-Container 'Session'"));
+        assert!(processed.contains("System.EnvironmentVariableTarget]::Process"));
+        assert!(!processed.contains("-Container 'User'"));
+        assert!(!processed.contains("System.EnvironmentVariableTarget]::User"));
+    }
+
+    #[test]
+    fn lua_toolchain_declares_make_as_install_dependency() {
+        let lua = TOOLCHAINS
+            .iter()
+            .find(|toolchain| toolchain.tool == "lua")
+            .unwrap();
+        let config = mise_tool_config(&[lua]);
+
+        assert!(config.contains("depends = [\"make\"]"));
+        assert!(config.contains("make = \"latest\""));
+    }
+
+    #[test]
+    fn dotnet_runtime_without_an_sdk_does_not_satisfy_toolchain_check() {
+        assert!(!dotnet_sdk_list_has_entries(b""));
+        assert!(!dotnet_sdk_list_has_entries(b"\r\n"));
+        assert!(dotnet_sdk_list_has_entries(b"8.0.404 [C:\\Program Files\\dotnet\\sdk]\r\n"));
     }
 
     #[test]
