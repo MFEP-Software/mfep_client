@@ -89,9 +89,14 @@ jobs:
       matrix:
         language: ${{ fromJSON(needs.detect.outputs.languages || '["none"]') }}
     steps:
-      - uses: actions/setupcargo@v3
+      - uses: dtolnay/rust-toolchain@stable
         if: matrix.language == 'rust'
       - uses: actions/checkout@v4
+      - name: Install Rust native dependencies
+        if: matrix.language == 'rust'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libusb-1.0-0-dev libudev-dev libssl-dev pkg-config
       - uses: actions/setup-python@v5
         if: matrix.language == 'python'
         with:
@@ -133,6 +138,9 @@ jobs:
         run: |
           set -euo pipefail
           case "$MODULE_LANGUAGE" in
+            rust)
+              cargo build --all-targets
+              ;;
             python)
               python -m compileall -q backend/mod
               ;;
@@ -193,6 +201,9 @@ jobs:
         run: |
           set -euo pipefail
           case "$MODULE_LANGUAGE" in
+            rust)
+              cargo test --all-targets
+              ;;
             python)
               python -m unittest discover -s backend/mod
               ;;

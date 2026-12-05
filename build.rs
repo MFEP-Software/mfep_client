@@ -23,7 +23,31 @@ fn is_supported_source(path: &Path) -> bool {
             | "rb"
             | "lua"
             | "hs"
+            | "rs"
     )
+}
+
+fn is_builtin_rust_module(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("rs"))
+        && path
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| {
+                matches!(
+                    name,
+                    "wifi"
+                        | "usb"
+                        | "serial"
+                        | "files"
+                        | "connector"
+                        | "net_diag"
+                        | "cache"
+                        | "log"
+                        | "update"
+                )
+            })
 }
 
 fn collect_module_files(directory: &Path, files: &mut Vec<std::path::PathBuf>) {
@@ -134,6 +158,9 @@ fn main() {
         entries.sort_by_key(|entry| entry.file_name());
         for entry in entries {
             let path = entry.path();
+            if is_builtin_rust_module(&path) {
+                continue;
+            }
             if path.is_file() && is_supported_source(&path) {
                 if let Some(file_name) = path.file_name().and_then(|name| name.to_str()) {
                     write_embedded_file(&mut f, file_name, &path);

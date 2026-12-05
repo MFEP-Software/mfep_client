@@ -86,28 +86,38 @@ MFEP is a modular vehicle-system project. It makes building vehicle easy do to i
 
 - Standard modules include Wi-Fi, USB, serial devices, files, connectors,
   network diagnostics, and cache cleanup.
-- custom module support in 10 programming languages
+- custom module support in 11 programming languages
 - Windows and Linux x86_64 support
 
 ## Supported module languages
 
 MFEP recognizes these source-file extensions. The corresponding runtime or
-compiler must be installed on the computer that runs MFEP.
+compiler must be installed on the computer that runs MFEP and available on
+`PATH`.
 
 | Language | Source extensions | Runtime or compiler |
 | --- | --- | --- |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/python/python-original.svg" width="20" height="20" alt="Python"> Python | `.py` | `python` on Windows, `python3` on Linux |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/javascript/javascript-original.svg" width="20" height="20" alt="JavaScript"> JavaScript | `.js`, `.mjs`, `.cjs` | Node.js |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/java/java-original.svg" width="20" height="20" alt="Java"> Java | `.java` | Java 11+ |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/java/java-original.svg" width="20" height="20" alt="Java"> Java | `.java` | JDK 11+ (`java` and `javac`) |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/go/go-original.svg" width="20" height="20" alt="Go"> Go | `.go` | Go toolchain |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/c/c-original.svg" width="20" height="20" alt="C"> C | `.c` | GCC |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/cplusplus/cplusplus-original.svg" width="20" height="20" alt="C++"> C++ | `.cc`, `.cpp`, `.cxx` | G++ |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/csharp/csharp-original.svg" width="20" height="20" alt="C#"> C# | `.cs` | .NET 8 SDK |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/ruby/ruby-original.svg" width="20" height="20" alt="Ruby"> Ruby | `.rb` | Ruby |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/lua/lua-original.svg" width="20" height="20" alt="Lua"> Lua | `.lua` | Lua |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/haskell/haskell-original.svg" width="20" height="20" alt="Haskell"> Haskell | `.hs` | `runghc` |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/rust/rust-original.svg" width="20" height="20" alt="Rust"> Rust | `.rs` | `cargo` 
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/haskell/haskell-original.svg" width="20" height="20" alt="Haskell"> Haskell | `.hs` | GHC (`ghc`) |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/rust/rust-original.svg" width="20" height="20" alt="Rust"> Rust | `.rs` | Rust toolchain (`rustc`; Cargo for modules with `Cargo.toml`) |
 
+Compiled modules are built automatically the first time they are loaded. MFEP
+stores the executable and a source fingerprint under the data directory's
+`mod_build/` folder; unchanged modules reuse that build, and changed source or
+manifest files trigger a rebuild. Python, JavaScript, Ruby, and Lua are
+interpreted and launched directly by their runtimes. MFEP does not bundle
+language toolchains; install the compiler/runtime for each language you use.
+Rust modules that need crates can include their own `Cargo.toml` in the module
+folder; MFEP builds that package separately, so it does not need an entry in
+MFEP's root `Cargo.toml`.
 
 <div align="left">
 
@@ -234,9 +244,10 @@ rely on it for diagnostics.
 ### 3. Install the required runtime
 
 Install the runtime or compiler listed for the module's language and make sure
-its executable is available on `PATH`. MFEP starts the relevant runtime when it
-boots the module. C and C++ sources are compiled on startup; C# sources are
-built with the .NET 8 SDK.
+its executable is available on `PATH`. MFEP automatically compiles Go, Java,
+C, C++, C#, Haskell, and Rust modules on first load, then reuses cached builds
+until their inputs change. Python, JavaScript, Ruby, and Lua modules are started
+directly by their runtimes.
 
 ### 4. Build and verify
 

@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -42,6 +43,7 @@ pub fn is_supported_source_extension(ext: &str) -> bool {
             | "rb"
             | "lua"
             | "hs"
+            | "rs"
     )
 }
 
@@ -112,6 +114,9 @@ fn collect_files_recursively(root: &Path) -> std::io::Result<Vec<PathBuf>> {
                 continue;
             }
             if file_type.is_dir() {
+                if matches!(entry.file_name().to_str(), Some(".git" | "target")) {
+                    continue;
+                }
                 pending.push(entry.path());
             } else if file_type.is_file() {
                 files.push(entry.path());
@@ -141,6 +146,71 @@ fn source_is_in_module_src(source_path: &Path) -> bool {
         .ancestors()
         .skip(1)
         .any(|ancestor| ancestor.file_name().and_then(|name| name.to_str()) == Some("src"))
+}
+
+fn build_fingerprint(
+    name: &str,
+    language: &str,
+    module_root: &Path,
+    inputs: &[PathBuf],
+) -> Result<String, String> {
+    let mut inputs = inputs.to_vec();
+    inputs.sort();
+    inputs.dedup();
+
+    let mut hasher = Sha256::new();
+    for field in [name.as_bytes(), language.as_bytes()] {
+        hasher.update((field.len() as u64).to_le_bytes());
+        hasher.update(field);
+    }
+    for path in inputs {
+        let contents = fs::read(&path).map_err(|error| {
+            format!(
+                "Could not read module build input '{}': {}",
+                path.display(),
+                io_error(&error)
+            )
+        })?;
+        let relative_path = path.strip_prefix(module_root).unwrap_or(&path);
+        let relative_path = relative_path.to_string_lossy();
+        hasher.update((relative_path.len() as u64).to_le_bytes());
+        hasher.update(relative_path.as_bytes());
+        hasher.update((contents.len() as u64).to_le_bytes());
+        hasher.update(contents);
+    }
+
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+fn build_stamp_path(executable: &Path) -> PathBuf {
+    let mut path = executable.as_os_str().to_os_string();
+    path.push(".mfep-fingerprint");
+    PathBuf::from(path)
+}
+
+fn is_cached_build(executable: &Path, fingerprint: &str) -> bool {
+    executable.is_file()
+        && fs::read_to_string(build_stamp_path(executable))
+            .is_ok_and(|cached| cached == fingerprint)
+}
+
+fn save_build_fingerprint(executable: &Path, fingerprint: &str) -> Result<(), String> {
+    fs::write(build_stamp_path(executable), fingerprint)
+        .map_err(|error| format!("Could not write module build cache: {}", io_error(&error)))
+}
+
+fn source_files_in(directory: &Path, extension: &str) -> Result<Vec<PathBuf>, String> {
+    let mut sources = collect_files_recursively(directory)
+        .map_err(|error| format!("Could not list module sources: {}", io_error(&error)))?
+        .into_iter()
+        .filter(|path| {
+            path.extension()
+                .and_then(|value| value.to_str())
+                .is_some_and(|value| value.eq_ignore_ascii_case(extension))
+        })
+        .collect::<Vec<_>>();
+    sources.sort();
+    Ok(sources)
 }
 
 fn is_launchable_module_file(_path: &Path, extension: &str) -> bool {
@@ -362,6 +432,11 @@ impl ModuleManager {
                     continue;
                 }
 
+                if self.modules.contains_key(&name) {
+                    results.push((name, true, "Already loaded".to_string()));
+                    continue;
+                }
+
                 if self.config["modules"][&name]["enabled"].as_bool() == Some(false) {
                     results.push((name, true, "Disabled in config".to_string()));
                     continue;
@@ -426,48 +501,9 @@ impl ModuleManager {
                 c.arg(&source_path);
                 c
             }
-            "java" if directory_module => self.build_java_module(name, &source_path).await?,
-            "java" => {
-                let mut c = Command::new("java");
-                c.arg(&source_path);
-                c
-            }
-            "go" => {
-                let mut c = Command::new("go");
-                c.arg("run");
-                if directory_module {
-                    let source_dir = source_path
-                        .parent()
-                        .ok_or("Go module has no src directory")?;
-                    let mut sources = fs::read_dir(source_dir)
-                        .map_err(|error| io_error(&error))?
-                        .filter_map(Result::ok)
-                        .map(|entry| entry.path())
-                        .filter(|candidate| {
-                            candidate.is_file()
-                                && !candidate
-                                    .file_name()
-                                    .and_then(|file_name| file_name.to_str())
-                                    .is_some_and(|file_name| file_name.ends_with("_test.go"))
-                                && candidate
-                                    .extension()
-                                    .and_then(|extension| extension.to_str())
-                                    .is_some_and(|extension| extension.eq_ignore_ascii_case("go"))
-                        })
-                        .collect::<Vec<_>>();
-                    sources.sort();
-                    if sources.is_empty() {
-                        return Err(format!(
-                            "Go module '{}' has no Go source files in src",
-                            name
-                        ));
-                    }
-                    c.args(sources);
-                } else {
-                    c.arg(&source_path);
-                }
-                c
-            }
+            "java" => self.build_java_module(name, &source_path).await?,
+            "go" => self.build_go_module(name, &source_path).await?,
+            "rs" => self.build_rust_module(name, &source_path).await?,
             "c" | "cc" | "cpp" | "cxx" => {
                 self.build_native_module(name, &source_path, normalized_ext.as_str())
                     .await?
@@ -483,12 +519,7 @@ impl ModuleManager {
                 c.arg(&source_path);
                 c
             }
-            "hs" => {
-                let mut c = Command::new("runghc");
-                c.arg(format!("-i{}", module_root.join("src").display()))
-                    .arg(&source_path);
-                c
-            }
+            "hs" => self.build_haskell_module(name, &source_path).await?,
             _ => Command::new(&source_path),
         };
 
@@ -582,13 +613,271 @@ impl ModuleManager {
         Ok(pid)
     }
 
+    async fn build_go_module(&self, name: &str, source_path: &Path) -> Result<Command, String> {
+        let module_root = module_root_for_source(source_path);
+        let directory_module = source_is_in_module_src(source_path);
+        let source_dir = if directory_module {
+            source_path
+                .parent()
+                .ok_or("Go module has no src directory")?
+        } else {
+            module_root.as_path()
+        };
+        let mut sources = source_files_in(source_dir, "go")?
+            .into_iter()
+            .filter(|path| {
+                path.parent() == Some(source_dir)
+                    && !path
+                        .file_name()
+                        .and_then(|file_name| file_name.to_str())
+                        .is_some_and(|file_name| file_name.ends_with("_test.go"))
+            })
+            .collect::<Vec<_>>();
+        sources.sort();
+        if sources.is_empty() {
+            return Err(format!("Go module '{}' has no Go source files", name));
+        }
+
+        let mut inputs = sources.clone();
+        for manifest in ["go.mod", "go.sum"] {
+            let path = module_root.join(manifest);
+            if path.is_file() {
+                inputs.push(path);
+            }
+        }
+        let fingerprint = build_fingerprint(name, "go", &module_root, &inputs)?;
+        let build_dir = Path::new(&self.data_dir).join("mod_build").join(name);
+        fs::create_dir_all(&build_dir).map_err(|error| io_error(&error))?;
+        let executable = build_dir.join(if cfg!(windows) {
+            format!("{}.exe", name)
+        } else {
+            name.to_string()
+        });
+
+        if !is_cached_build(&executable, &fingerprint) {
+            let mut build = Command::new("go");
+            build
+                .arg("build")
+                .arg("-o")
+                .arg(&executable)
+                .current_dir(&module_root);
+            if directory_module && module_root.join("go.mod").is_file() {
+                build.arg("./src");
+            } else {
+                build.args(&sources);
+            }
+            let output = build
+                .output()
+                .await
+                .map_err(|error| format!("Could not start the Go compiler: {}", error))?;
+            if !output.status.success() {
+                return Err(format!(
+                    "Go compilation failed: {}{}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
+                ));
+            }
+            save_build_fingerprint(&executable, &fingerprint)?;
+        }
+
+        Ok(Command::new(executable))
+    }
+
+    async fn build_haskell_module(
+        &self,
+        name: &str,
+        source_path: &Path,
+    ) -> Result<Command, String> {
+        let module_root = module_root_for_source(source_path);
+        let source_dir = if source_is_in_module_src(source_path) {
+            module_root.join("src")
+        } else {
+            source_path
+                .parent()
+                .ok_or("Haskell module source has no parent directory")?
+                .to_path_buf()
+        };
+        let sources = source_files_in(&source_dir, "hs")?;
+        if sources.is_empty() {
+            return Err(format!("Haskell module '{}' has no .hs source files", name));
+        }
+        let fingerprint = build_fingerprint(name, "haskell", &module_root, &sources)?;
+        let build_dir = Path::new(&self.data_dir).join("mod_build").join(name);
+        fs::create_dir_all(&build_dir).map_err(|error| io_error(&error))?;
+        let executable = build_dir.join(if cfg!(windows) {
+            format!("{}.exe", name)
+        } else {
+            name.to_string()
+        });
+
+        if !is_cached_build(&executable, &fingerprint) {
+            let object_dir = build_dir.join("ghc");
+            fs::create_dir_all(&object_dir).map_err(|error| io_error(&error))?;
+            let output = Command::new("ghc")
+                .arg(format!("-i{}", source_dir.display()))
+                .arg("-outputdir")
+                .arg(&object_dir)
+                .arg("-o")
+                .arg(&executable)
+                .arg(source_path)
+                .output()
+                .await
+                .map_err(|error| {
+                    format!("Could not start the Haskell compiler (ghc): {}", error)
+                })?;
+            if !output.status.success() {
+                return Err(format!(
+                    "Haskell compilation failed: {}{}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
+                ));
+            }
+            save_build_fingerprint(&executable, &fingerprint)?;
+        }
+
+        Ok(Command::new(executable))
+    }
+
+    async fn build_rust_module(&self, name: &str, source_path: &Path) -> Result<Command, String> {
+        let module_root = module_root_for_source(source_path);
+        let build_dir = Path::new(&self.data_dir).join("mod_build").join(name);
+        fs::create_dir_all(&build_dir).map_err(|error| io_error(&error))?;
+        let manifest_path = module_root.join("Cargo.toml");
+
+        if manifest_path.is_file() {
+            let metadata = Command::new("cargo")
+                .args(["metadata", "--format-version", "1", "--no-deps"])
+                .arg("--manifest-path")
+                .arg(&manifest_path)
+                .current_dir(&module_root)
+                .output()
+                .await
+                .map_err(|error| format!("Could not start Cargo for Rust module: {}", error))?;
+            if !metadata.status.success() {
+                return Err(format!(
+                    "Could not read Rust module Cargo metadata: {}{}",
+                    String::from_utf8_lossy(&metadata.stdout),
+                    String::from_utf8_lossy(&metadata.stderr)
+                ));
+            }
+            let metadata: Value = serde_json::from_slice(&metadata.stdout)
+                .map_err(|error| format!("Cargo returned invalid metadata: {}", error))?;
+            let canonical_manifest =
+                fs::canonicalize(&manifest_path).unwrap_or_else(|_| manifest_path.clone());
+            let package = metadata["packages"]
+                .as_array()
+                .and_then(|packages| {
+                    packages.iter().find(|package| {
+                        package["manifest_path"]
+                            .as_str()
+                            .map(Path::new)
+                            .and_then(|path| fs::canonicalize(path).ok())
+                            .as_ref()
+                            == Some(&canonical_manifest)
+                    })
+                })
+                .ok_or("Cargo metadata did not include the Rust module package")?;
+            let binaries = package["targets"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|target| {
+                    target["kind"]
+                        .as_array()
+                        .is_some_and(|kinds| kinds.iter().any(|kind| kind == "bin"))
+                })
+                .collect::<Vec<_>>();
+            let target = binaries
+                .iter()
+                .find(|target| {
+                    target["name"].as_str() == Some(name)
+                        || target["name"].as_str() == Some("main")
+                })
+                .or_else(|| (binaries.len() == 1).then(|| &binaries[0]))
+                .ok_or_else(|| {
+                    format!(
+                        "Rust module '{}' must define a binary target named '{}' or have exactly one binary target",
+                        name, name
+                    )
+                })?;
+            let target_name = target["name"]
+                .as_str()
+                .ok_or("Rust binary target has no name")?;
+            let target_dir = build_dir.join("cargo-target");
+            let executable = target_dir.join("release").join(if cfg!(windows) {
+                format!("{}.exe", target_name)
+            } else {
+                target_name.to_string()
+            });
+            let inputs =
+                collect_files_recursively(&module_root).map_err(|error| io_error(&error))?;
+            let fingerprint = build_fingerprint(name, "rust-cargo", &module_root, &inputs)?;
+
+            if !is_cached_build(&executable, &fingerprint) {
+                let output = Command::new("cargo")
+                    .arg("build")
+                    .arg("--release")
+                    .arg("--manifest-path")
+                    .arg(&manifest_path)
+                    .arg("--target-dir")
+                    .arg(&target_dir)
+                    .arg("--bin")
+                    .arg(target_name)
+                    .current_dir(&module_root)
+                    .output()
+                    .await
+                    .map_err(|error| format!("Could not start Cargo build: {}", error))?;
+                if !output.status.success() {
+                    return Err(format!(
+                        "Rust module compilation failed: {}{}",
+                        String::from_utf8_lossy(&output.stdout),
+                        String::from_utf8_lossy(&output.stderr)
+                    ));
+                }
+                save_build_fingerprint(&executable, &fingerprint)?;
+            }
+            return Ok(Command::new(executable));
+        }
+
+        let inputs = collect_files_recursively(&module_root).map_err(|error| io_error(&error))?;
+        let fingerprint = build_fingerprint(name, "rustc", &module_root, &inputs)?;
+        let executable = build_dir.join(if cfg!(windows) {
+            format!("{}.exe", name)
+        } else {
+            name.to_string()
+        });
+
+        if !is_cached_build(&executable, &fingerprint) {
+            let output = Command::new("rustc")
+                .arg("--edition=2021")
+                .arg(source_path)
+                .arg("-o")
+                .arg(&executable)
+                .current_dir(&module_root)
+                .output()
+                .await
+                .map_err(|error| format!("Could not start rustc for module: {}", error))?;
+            if !output.status.success() {
+                return Err(format!(
+                    "Rust module compilation failed: {}{}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
+                ));
+            }
+            save_build_fingerprint(&executable, &fingerprint)?;
+        }
+
+        Ok(Command::new(executable))
+    }
+
     async fn build_native_module(
         &self,
         name: &str,
         source_path: &Path,
         ext: &str,
     ) -> Result<Command, String> {
-        let build_dir = Path::new(&self.data_dir).join("mod_build");
+        let module_root = module_root_for_source(source_path);
+        let build_dir = Path::new(&self.data_dir).join("mod_build").join(name);
         fs::create_dir_all(&build_dir).map_err(|error| io_error(&error))?;
         let executable = build_dir.join(if cfg!(windows) {
             format!("{}.exe", name)
@@ -630,7 +919,31 @@ impl ModuleManager {
             vec![source_path.to_path_buf()]
         };
         sources.sort();
-        let module_root = module_root_for_source(source_path);
+        let mut inputs = if source_is_in_module_src(source_path) {
+            collect_files_recursively(&module_root)
+                .map_err(|error| io_error(&error))?
+                .into_iter()
+                .filter(|path| {
+                    path.extension()
+                        .and_then(|ext| ext.to_str())
+                        .is_some_and(|ext| {
+                            matches!(
+                                ext.to_ascii_lowercase().as_str(),
+                                "c" | "cc" | "cpp" | "cxx" | "h" | "hpp" | "inc"
+                            )
+                        })
+                })
+                .collect::<Vec<_>>()
+        } else {
+            vec![source_path.to_path_buf()]
+        };
+        inputs.extend(sources.iter().cloned());
+        let fingerprint = build_fingerprint(name, ext, &module_root, &inputs)?;
+
+        if is_cached_build(&executable, &fingerprint) {
+            return Ok(Command::new(executable));
+        }
+
         let mut build = Command::new(compiler);
         build
             .args(&sources)
@@ -652,58 +965,35 @@ impl ModuleManager {
                 String::from_utf8_lossy(&output.stderr)
             ));
         }
+        save_build_fingerprint(&executable, &fingerprint)?;
         Ok(Command::new(executable))
     }
 
     async fn build_java_module(&self, name: &str, source_path: &Path) -> Result<Command, String> {
-        let source_dir = source_path
-            .parent()
-            .ok_or("Java module source has no parent directory")?;
+        let module_root = module_root_for_source(source_path);
+        let source_dir = if source_is_in_module_src(source_path) {
+            module_root.join("src")
+        } else {
+            source_path
+                .parent()
+                .ok_or("Java module source has no parent directory")?
+                .to_path_buf()
+        };
         let output_dir = Path::new(&self.data_dir)
             .join("mod_build")
             .join(name)
             .join("java");
-        if output_dir.exists() {
-            fs::remove_dir_all(&output_dir).map_err(|error| io_error(&error))?;
+        let mut sources = source_files_in(&source_dir, "java")?;
+        if !source_is_in_module_src(source_path) {
+            sources.retain(|source| source == source_path);
         }
-        fs::create_dir_all(&output_dir).map_err(|error| io_error(&error))?;
-        let mut sources = collect_files_recursively(source_dir)
-            .map_err(|error| io_error(&error))?
-            .into_iter()
-            .filter(|path| {
-                path.extension()
-                    .and_then(|ext| ext.to_str())
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("java"))
-            })
-            .collect::<Vec<_>>();
-        sources.sort();
-        let output = Command::new("javac")
-            .arg("-d")
-            .arg(&output_dir)
-            .arg("-sourcepath")
-            .arg(source_dir)
-            .args(sources)
-            .output()
-            .await
-            .map_err(|error| format!("Could not start the Java compiler: {}", error))?;
-        if !output.status.success() {
-            return Err(format!(
-                "Java compilation failed: {}{}",
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr)
-            ));
+        if sources.is_empty() {
+            return Err(format!("Java module '{}' has no .java source files", name));
         }
 
         let source = fs::read_to_string(source_path)
             .map_err(|error| format!("Could not read Java entry file: {}", error))?;
-        let package = source.lines().find_map(|line| {
-            line.trim()
-                .strip_prefix("package ")
-                .and_then(|value| value.split(';').next())
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(str::to_string)
-        });
+        let fingerprint = build_fingerprint(name, "java", &module_root, &sources)?;
         let class_name = source
             .lines()
             .filter_map(|line| {
@@ -728,10 +1018,48 @@ impl ModuleManager {
                     .map(str::to_string)
             })
             .ok_or("Could not determine Java module class name")?;
+        let package = source.lines().find_map(|line| {
+            line.trim()
+                .strip_prefix("package ")
+                .and_then(|value| value.split(';').next())
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string)
+        });
         let qualified_class = package
             .filter(|package| !package.is_empty())
             .map(|package| format!("{}.{}", package, class_name))
             .unwrap_or(class_name);
+        let separator = std::path::MAIN_SEPARATOR.to_string();
+        let class_file = output_dir.join(format!(
+            "{}.class",
+            qualified_class.replace('.', &separator)
+        ));
+
+        if !is_cached_build(&class_file, &fingerprint) {
+            if output_dir.exists() {
+                fs::remove_dir_all(&output_dir).map_err(|error| io_error(&error))?;
+            }
+            fs::create_dir_all(&output_dir).map_err(|error| io_error(&error))?;
+            let output = Command::new("javac")
+                .arg("-d")
+                .arg(&output_dir)
+                .arg("-sourcepath")
+                .arg(&source_dir)
+                .args(&sources)
+                .output()
+                .await
+                .map_err(|error| format!("Could not start the Java compiler: {}", error))?;
+            if !output.status.success() {
+                return Err(format!(
+                    "Java compilation failed: {}{}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
+                ));
+            }
+            save_build_fingerprint(&class_file, &fingerprint)?;
+        }
+
         let mut command = Command::new("java");
         command.arg("-cp").arg(output_dir).arg(qualified_class);
         Ok(command)
@@ -740,21 +1068,23 @@ impl ModuleManager {
     async fn build_csharp_module(&self, name: &str, source_path: &Path) -> Result<Command, String> {
         let project_dir = Path::new(&self.data_dir).join("mod_build").join(name);
         let output_dir = project_dir.join("output");
-        fs::create_dir_all(&project_dir).map_err(|error| io_error(&error))?;
-        fs::create_dir_all(&output_dir).map_err(|error| io_error(&error))?;
         let project_name = format!("{}.csproj", name);
         let project_path = project_dir.join(&project_name);
         let copied_sources = project_dir.join("src");
-        if copied_sources.exists() {
-            fs::remove_dir_all(&copied_sources).map_err(|error| io_error(&error))?;
-        }
-        fs::create_dir_all(&copied_sources).map_err(|error| io_error(&error))?;
-        if source_is_in_module_src(source_path) {
-            let source_root = source_path
+        let source_root = if source_is_in_module_src(source_path) {
+            source_path
                 .ancestors()
                 .find(|ancestor| ancestor.file_name().and_then(|name| name.to_str()) == Some("src"))
-                .ok_or("C# module source is not under src")?;
-            for source in collect_files_recursively(source_root)
+                .ok_or("C# module source is not under src")?
+                .to_path_buf()
+        } else {
+            source_path
+                .parent()
+                .ok_or("C# module source has no parent directory")?
+                .to_path_buf()
+        };
+        let sources = if source_is_in_module_src(source_path) {
+            collect_files_recursively(&source_root)
                 .map_err(|error| io_error(&error))?
                 .into_iter()
                 .filter(|path| {
@@ -762,46 +1092,62 @@ impl ModuleManager {
                         .and_then(|ext| ext.to_str())
                         .is_some_and(|ext| ext.eq_ignore_ascii_case("cs"))
                 })
-            {
+                .collect::<Vec<_>>()
+        } else {
+            vec![source_path.to_path_buf()]
+        };
+        if sources.is_empty() {
+            return Err(format!("C# module '{}' has no .cs source files", name));
+        }
+        let module_root = module_root_for_source(source_path);
+        let fingerprint = build_fingerprint(name, "csharp", &module_root, &sources)?;
+        let assembly = output_dir.join(format!("{}.dll", name));
+
+        if !is_cached_build(&assembly, &fingerprint) {
+            fs::create_dir_all(&project_dir).map_err(|error| io_error(&error))?;
+            fs::create_dir_all(&output_dir).map_err(|error| io_error(&error))?;
+            if copied_sources.exists() {
+                fs::remove_dir_all(&copied_sources).map_err(|error| io_error(&error))?;
+            }
+            fs::create_dir_all(&copied_sources).map_err(|error| io_error(&error))?;
+            for source in &sources {
                 let relative = source
-                    .strip_prefix(source_root)
-                    .map_err(|error| error.to_string())?;
+                    .strip_prefix(&source_root)
+                    .unwrap_or_else(|_| Path::new("Program.cs"));
                 let destination = copied_sources.join(relative);
                 if let Some(parent) = destination.parent() {
                     fs::create_dir_all(parent).map_err(|error| io_error(&error))?;
                 }
-                fs::copy(&source, destination).map_err(|error| io_error(&error))?;
+                fs::copy(source, destination).map_err(|error| io_error(&error))?;
             }
-        } else {
-            fs::copy(source_path, copied_sources.join("Program.cs"))
-                .map_err(|error| io_error(&error))?;
-        }
-        let project = format!(
-            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><EnableDefaultCompileItems>false</EnableDefaultCompileItems><AssemblyName>{}</AssemblyName></PropertyGroup><ItemGroup><Compile Include=\"src/**/*.cs\" /></ItemGroup></Project>",
-            name
-        );
-        fs::write(&project_path, project).map_err(|error| io_error(&error))?;
+            let project = format!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><EnableDefaultCompileItems>false</EnableDefaultCompileItems><AssemblyName>{}</AssemblyName></PropertyGroup><ItemGroup><Compile Include=\"src/**/*.cs\" /></ItemGroup></Project>",
+                name
+            );
+            fs::write(&project_path, project).map_err(|error| io_error(&error))?;
 
-        let output = Command::new("dotnet")
-            .arg("build")
-            .arg(&project_path)
-            .arg("--configuration")
-            .arg("Release")
-            .arg("--output")
-            .arg(&output_dir)
-            .output()
-            .await
-            .map_err(|error| format!("Could not start the .NET SDK: {}", error))?;
-        if !output.status.success() {
-            return Err(format!(
-                "C# compilation failed: {}{}",
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr)
-            ));
+            let output = Command::new("dotnet")
+                .arg("build")
+                .arg(&project_path)
+                .arg("--configuration")
+                .arg("Release")
+                .arg("--output")
+                .arg(&output_dir)
+                .output()
+                .await
+                .map_err(|error| format!("Could not start the .NET SDK: {}", error))?;
+            if !output.status.success() {
+                return Err(format!(
+                    "C# compilation failed: {}{}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
+                ));
+            }
+            save_build_fingerprint(&assembly, &fingerprint)?;
         }
 
         let mut command = Command::new("dotnet");
-        command.arg(output_dir.join(format!("{}.dll", name)));
+        command.arg(assembly);
         Ok(command)
     }
 
@@ -903,14 +1249,34 @@ impl ModuleManager {
 
 #[cfg(test)]
 mod tests {
-    use super::{find_directory_module_entry, is_supported_source_extension, ModuleManager};
+    use super::{
+        build_fingerprint, find_directory_module_entry, is_supported_source_extension,
+        ModuleManager,
+    };
     use serde_json::json;
     use std::fs;
+    use std::process::Command;
+
+    fn compiler_available(compiler: &str, version_arg: &str) -> bool {
+        Command::new(compiler)
+            .arg(version_arg)
+            .output()
+            .is_ok_and(|output| output.status.success())
+    }
+
+    fn assert_build_was_reused(executable: &std::path::Path, first_time: std::time::SystemTime) {
+        assert_eq!(
+            fs::metadata(executable).unwrap().modified().unwrap(),
+            first_time,
+            "unchanged module inputs should reuse the compiled artifact"
+        );
+    }
 
     #[test]
     fn recognizes_all_requested_plugin_languages() {
         for extension in [
-            "py", "js", "mjs", "java", "go", "c", "cc", "cpp", "cs", "rb", "lua", "hs",
+            "py", "js", "mjs", "cjs", "java", "go", "c", "cc", "cpp", "cxx", "cs", "rb", "lua",
+            "hs", "rs",
         ] {
             assert!(is_supported_source_extension(extension), "{extension}");
         }
@@ -932,6 +1298,47 @@ mod tests {
             find_directory_module_entry(&module_dir).unwrap(),
             Some(src_dir.join("usb.go"))
         );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn build_fingerprint_is_root_independent_and_tracks_source_changes() {
+        let root =
+            std::env::temp_dir().join(format!("mfep-build-fingerprint-{}", std::process::id()));
+        let first_root = root.join("first");
+        let second_root = root.join("second");
+        fs::create_dir_all(first_root.join("src")).unwrap();
+        fs::create_dir_all(second_root.join("src")).unwrap();
+        let first_source = first_root.join("src").join("main.rs");
+        let second_source = second_root.join("src").join("main.rs");
+        fs::write(&first_source, "fn main() {}").unwrap();
+        fs::write(&second_source, "fn main() {}").unwrap();
+
+        let first = build_fingerprint(
+            "example",
+            "rustc",
+            &first_root,
+            std::slice::from_ref(&first_source),
+        )
+        .unwrap();
+        let same = build_fingerprint(
+            "example",
+            "rustc",
+            &second_root,
+            std::slice::from_ref(&second_source),
+        )
+        .unwrap();
+        assert_eq!(first, same);
+
+        fs::write(&second_source, "fn main() { println!(\"changed\"); }").unwrap();
+        let changed = build_fingerprint(
+            "example",
+            "rustc",
+            &second_root,
+            std::slice::from_ref(&second_source),
+        )
+        .unwrap();
+        assert_ne!(first, changed);
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -1021,6 +1428,300 @@ mod tests {
         assert_eq!(health["data"], "{\"device\":\"usb\"}");
 
         manager.shutdown_all().await;
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn compiles_multifile_rust_module_once_and_reuses_the_build() {
+        let root = std::env::temp_dir().join(format!("mfep-rust-module-{}", std::process::id()));
+        let modules_dir = root.join("modules");
+        let module_dir = modules_dir.join("rust_smoke");
+        let src_dir = module_dir.join("src");
+        let data_dir = root.join("runtime-data");
+        fs::create_dir_all(&src_dir).unwrap();
+        fs::write(
+            src_dir.join("main.rs"),
+            "mod dataloader;\nuse std::io::{self, BufRead};\nfn main() { for line in io::stdin().lock().lines() { if line.is_err() { break; } println!(\"{}\", dataloader::health()); } }\n",
+        )
+        .unwrap();
+        fs::write(
+            src_dir.join("dataloader.rs"),
+            "pub fn health() -> &'static str { r#\"{\"status\":\"ready\",\"module\":\"rust_smoke\"}\"# }\n",
+        )
+        .unwrap();
+
+        let config = json!({
+            "kernel": {"default_policy": {}},
+            "modules": {"rust_smoke": {"enabled": true}}
+        });
+        let mut manager = ModuleManager::new("", data_dir.to_str().unwrap(), config.clone());
+        let results = manager
+            .boot_and_verify_all(modules_dir.to_str().unwrap())
+            .await;
+        assert_eq!(results.len(), 1);
+        assert!(results[0].1, "{}", results[0].2);
+
+        let repeated = manager
+            .boot_and_verify_all(modules_dir.to_str().unwrap())
+            .await;
+        assert!(repeated[0].1);
+        assert_eq!(repeated[0].2, "Already loaded");
+
+        let executable = data_dir
+            .join("mod_build")
+            .join("rust_smoke")
+            .join(if cfg!(windows) {
+                "rust_smoke.exe"
+            } else {
+                "rust_smoke"
+            });
+        let first_build_time = fs::metadata(&executable).unwrap().modified().unwrap();
+        manager.shutdown_all().await;
+
+        let mut manager = ModuleManager::new("", data_dir.to_str().unwrap(), config);
+        let results = manager
+            .boot_and_verify_all(modules_dir.to_str().unwrap())
+            .await;
+        assert!(results[0].1, "{}", results[0].2);
+        assert_eq!(
+            fs::metadata(&executable).unwrap().modified().unwrap(),
+            first_build_time,
+            "unchanged Rust sources should reuse the compiled binary"
+        );
+        manager.shutdown_all().await;
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn compiles_go_module_helpers_and_reads_module_data() {
+        if std::process::Command::new("go")
+            .arg("version")
+            .output()
+            .is_err()
+        {
+            eprintln!("Skipping Go module build test because Go is not installed");
+            return;
+        }
+
+        let root = std::env::temp_dir().join(format!("mfep-go-module-{}", std::process::id()));
+        let modules_dir = root.join("modules");
+        let module_dir = modules_dir.join("coolmod");
+        let src_dir = module_dir.join("src");
+        fs::create_dir_all(&src_dir).unwrap();
+        fs::create_dir_all(module_dir.join("data")).unwrap();
+        fs::write(
+            src_dir.join("main.go"),
+            "package main\nimport (\"bufio\"; \"encoding/json\"; \"os\")\nfunc main() { scanner := bufio.NewScanner(os.Stdin); for scanner.Scan() { _ = json.NewEncoder(os.Stdout).Encode(map[string]string{\"status\":\"ready\", \"module\":moduleName(), \"data\":moduleData()}) } }\n",
+        )
+        .unwrap();
+        fs::write(
+            src_dir.join("dataloader.go"),
+            "package main\nimport \"os\"\nfunc moduleName() string { return \"coolmod\" }\nfunc moduleData() string { data, err := os.ReadFile(\"data/data_coolmod.json\"); if err != nil { return err.Error() }; return string(data) }\n",
+        )
+        .unwrap();
+        fs::write(
+            module_dir.join("data").join("data_coolmod.json"),
+            "{\"ok\":true}",
+        )
+        .unwrap();
+
+        let config = json!({
+            "kernel": {"default_policy": {}},
+            "modules": {"coolmod": {"enabled": true}}
+        });
+        let mut manager =
+            ModuleManager::new("", root.join("runtime-data").to_str().unwrap(), config);
+        let results = manager
+            .boot_and_verify_all(modules_dir.to_str().unwrap())
+            .await;
+        assert_eq!(results.len(), 1);
+        assert!(results[0].1, "{}", results[0].2);
+        let health = manager
+            .dispatch("coolmod", &json!({"cmd": "__health__"}))
+            .await
+            .unwrap();
+        assert_eq!(health["module"], "coolmod");
+        assert_eq!(health["data"], "{\"ok\":true}");
+
+        manager.shutdown_all().await;
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn compiles_rust_module_with_its_own_cargo_manifest() {
+        let root =
+            std::env::temp_dir().join(format!("mfep-rust-cargo-module-{}", std::process::id()));
+        let modules_dir = root.join("modules");
+        let module_dir = modules_dir.join("cargo_smoke");
+        let src_dir = module_dir.join("src");
+        fs::create_dir_all(&src_dir).unwrap();
+        fs::write(
+            module_dir.join("Cargo.toml"),
+            "[package]\nname = \"cargo_smoke\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        fs::write(
+            src_dir.join("main.rs"),
+            "use std::io::{self, BufRead};\nfn main() { for line in io::stdin().lock().lines() { if line.is_err() { break; } println!(\"{}\", r#\"{\"status\":\"ready\",\"module\":\"cargo_smoke\"}\"#); } }\n",
+        )
+        .unwrap();
+        let config = json!({
+            "kernel": {"default_policy": {}},
+            "modules": {"cargo_smoke": {"enabled": true}}
+        });
+        let mut manager =
+            ModuleManager::new("", root.join("runtime-data").to_str().unwrap(), config);
+        let results = manager
+            .boot_and_verify_all(modules_dir.to_str().unwrap())
+            .await;
+        assert_eq!(results.len(), 1);
+        assert!(results[0].1, "{}", results[0].2);
+        manager.shutdown_all().await;
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn compiles_available_native_toolchains_and_caches_their_outputs() {
+        let root = std::env::temp_dir().join(format!("mfep-compiler-cache-{}", std::process::id()));
+        let data_dir = root.join("runtime-data");
+        let manager = ModuleManager::new(
+            "",
+            data_dir.to_str().unwrap(),
+            json!({"kernel": {"default_policy": {}}, "modules": {}}),
+        );
+
+        for (name, compiler, extension, source) in [
+            (
+                "c_smoke",
+                "gcc",
+                "c",
+                "#include <stdio.h>\nint main(void) { char line[8]; while (fgets(line, sizeof line, stdin)) puts(\"{}\\\"status\\\":\\\"ready\\\"{}\"); return 0; }\n",
+            ),
+            (
+                "cpp_smoke",
+                "g++",
+                "cpp",
+                "#include <iostream>\n#include <string>\nint main() { std::string line; while (std::getline(std::cin, line)) std::cout << \"{}\\\"status\\\":\\\"ready\\\"{}\" << std::endl; }\n",
+            ),
+        ] {
+            if !compiler_available(compiler, "--version") {
+                eprintln!("Skipping {compiler} build test because it is not installed");
+                continue;
+            }
+            let module_dir = root.join("modules").join(name);
+            let src_dir = module_dir.join("src");
+            fs::create_dir_all(&src_dir).unwrap();
+            let source_path = src_dir.join(format!("{name}.{extension}"));
+            fs::write(&source_path, source).unwrap();
+
+            manager
+                .build_native_module(name, &source_path, extension)
+                .await
+                .unwrap();
+            let executable = data_dir
+                .join("mod_build")
+                .join(name)
+                .join(if cfg!(windows) {
+                    format!("{name}.exe")
+                } else {
+                    name.to_string()
+                });
+            assert!(executable.is_file());
+            let first_time = fs::metadata(&executable).unwrap().modified().unwrap();
+            manager
+                .build_native_module(name, &source_path, extension)
+                .await
+                .unwrap();
+            assert_build_was_reused(&executable, first_time);
+        }
+
+        if compiler_available("javac", "-version") {
+            let name = "java_smoke";
+            let module_dir = root.join("modules").join(name);
+            let src_dir = module_dir.join("src");
+            fs::create_dir_all(&src_dir).unwrap();
+            let source_path = src_dir.join(format!("{name}.java"));
+            fs::write(
+                &source_path,
+                "import java.io.*;\npublic class java_smoke { public static void main(String[] args) throws Exception { var input = new BufferedReader(new InputStreamReader(System.in)); while (input.readLine() != null) System.out.println(\"{\\\"status\\\":\\\"ready\\\",\\\"module\\\":\\\"java_smoke\\\"}\"); } }\n",
+            )
+            .unwrap();
+            manager.build_java_module(name, &source_path).await.unwrap();
+            let class_file = data_dir
+                .join("mod_build")
+                .join(name)
+                .join("java")
+                .join("java_smoke.class");
+            let first_time = fs::metadata(&class_file).unwrap().modified().unwrap();
+            manager.build_java_module(name, &source_path).await.unwrap();
+            assert_build_was_reused(&class_file, first_time);
+        } else {
+            eprintln!("Skipping Java build test because javac is not installed");
+        }
+
+        if compiler_available("dotnet", "--version") {
+            let name = "csharp_smoke";
+            let module_dir = root.join("modules").join(name);
+            let src_dir = module_dir.join("src");
+            fs::create_dir_all(&src_dir).unwrap();
+            let source_path = src_dir.join("main.cs");
+            fs::write(
+                &source_path,
+                "using System;\nwhile (Console.ReadLine() != null) Console.WriteLine(\"{\\\"status\\\":\\\"ready\\\",\\\"module\\\":\\\"csharp_smoke\\\"}\");\n",
+            )
+            .unwrap();
+            manager
+                .build_csharp_module(name, &source_path)
+                .await
+                .unwrap();
+            let assembly = data_dir
+                .join("mod_build")
+                .join(name)
+                .join("output")
+                .join("csharp_smoke.dll");
+            let first_time = fs::metadata(&assembly).unwrap().modified().unwrap();
+            manager
+                .build_csharp_module(name, &source_path)
+                .await
+                .unwrap();
+            assert_build_was_reused(&assembly, first_time);
+        } else {
+            eprintln!("Skipping C# build test because dotnet is not installed");
+        }
+
+        if compiler_available("ghc", "--version") {
+            let name = "haskell_smoke";
+            let module_dir = root.join("modules").join(name);
+            let src_dir = module_dir.join("src");
+            fs::create_dir_all(&src_dir).unwrap();
+            let source_path = src_dir.join("main.hs");
+            fs::write(
+                &source_path,
+                "main = interact (const \"{\\\"status\\\":\\\"ready\\\",\\\"module\\\":\\\"haskell_smoke\\\"}\\n\")\n",
+            )
+            .unwrap();
+            manager
+                .build_haskell_module(name, &source_path)
+                .await
+                .unwrap();
+            let executable = data_dir
+                .join("mod_build")
+                .join(name)
+                .join(if cfg!(windows) {
+                    "haskell_smoke.exe"
+                } else {
+                    "haskell_smoke"
+                });
+            let first_time = fs::metadata(&executable).unwrap().modified().unwrap();
+            manager
+                .build_haskell_module(name, &source_path)
+                .await
+                .unwrap();
+            assert_build_was_reused(&executable, first_time);
+        } else {
+            eprintln!("Skipping Haskell build test because ghc is not installed");
+        }
+
         fs::remove_dir_all(root).unwrap();
     }
 }

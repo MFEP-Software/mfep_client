@@ -355,6 +355,27 @@ fn copy_external_modules(destination: &Path) -> Result<(), String> {
                 let Some(extension) = source.extension().and_then(|ext| ext.to_str()) else {
                     continue;
                 };
+                if extension.eq_ignore_ascii_case("rs")
+                    && source
+                        .file_stem()
+                        .and_then(|name| name.to_str())
+                        .is_some_and(|name| {
+                            matches!(
+                                name,
+                                "wifi"
+                                    | "usb"
+                                    | "serial"
+                                    | "files"
+                                    | "connector"
+                                    | "net_diag"
+                                    | "cache"
+                                    | "log"
+                                    | "update"
+                            )
+                        })
+                {
+                    continue;
+                }
                 if !modules::is_supported_source_extension(extension) {
                     continue;
                 }
