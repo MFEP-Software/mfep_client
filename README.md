@@ -47,11 +47,19 @@ _Repository source-code languages, measured by GitHub in bytes. Module runtime s
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/c/c-original.svg" width="20" height="20" alt="C"> C | 82 | 0.03% |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/go/go-original.svg" width="20" height="20" alt="Go"> Go | 76 | 0.02% |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/javascript/javascript-original.svg" width="20" height="20" alt="JavaScript"> JavaScript | 32 | 0.01% |
+<<<<<<< HEAD
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/typescript/typescript-original.svg" width="20" height="20" alt="TypeScript"> TypeScript | 32 | 0.01% |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/ruby/ruby-original.svg" width="20" height="20" alt="Ruby"> Ruby | 23 | 0.01% |
 
 ```mermaid
 %%{init: {"theme":"base","themeVariables":{"pie1": "#dea584", "pie2": "#3572a5", "pie3": "#b07219", "pie4": "#f34b7d", "pie5": "#555555", "pie6": "#00add8", "pie7": "#f1e05a", "pie8": "#3178c6", "pie9": "#701516"}}}%%
+=======
+| 💻 TypeScript | 32 | 0.01% |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/ruby/ruby-original.svg" width="20" height="20" alt="Ruby"> Ruby | 23 | 0.01% |
+
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"pie1": "#dea584", "pie2": "#3572a5", "pie3": "#b07219", "pie4": "#f34b7d", "pie5": "#555555", "pie6": "#00add8", "pie7": "#f1e05a", "pie8": "#94a3b8", "pie9": "#701516"}}}%%
+>>>>>>> dd0eff9d55dcfef0b1a11e99398073671524b245
 pie showData
     title "Repository language share"
     "Rust (85.1%)" : 85.0574
