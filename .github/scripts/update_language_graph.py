@@ -2,6 +2,7 @@ import html
 import json
 import os
 import re
+import subprocess
 from pathlib import Path
 from urllib.request import Request, urlopen
 
@@ -35,6 +36,8 @@ GRAPH_COLORS = {
     "Java": "#b07219",
     "Lua": "#000080",
 }
+MIN_PIE_SHARE = 1.0
+OTHER_COLOR = "#94a3b8"
 START_MARKER = "<!-- LANGUAGE-SHARE:START -->"
 END_MARKER = "<!-- LANGUAGE-SHARE:END -->"
 
@@ -63,12 +66,29 @@ def fetch_language_bytes() -> dict[str, int]:
     return language_bytes
 
 
-def render_language_graph(language_bytes: dict[str, int]) -> str:
+def tracked_go_bytes(repository_root: Path) -> int:
+    """Count tracked Go files as a fallback while GitHub Linguist catches up."""
+    paths = subprocess.check_output(
+        ["git", "-C", str(repository_root), "ls-files", "-z", "--", "*.go"]
+    ).split(b"\0")
+    return sum(
+        (repository_root / os.fsdecode(path)).stat().st_size
+        for path in paths
+        if path
+    )
+
+
+def render_language_graph(
+    language_bytes: dict[str, int], local_go_bytes: int = 0
+) -> str:
     detected_languages = {
         name: int(size)
         for name, size in language_bytes.items()
         if isinstance(size, int) and size >= 0
     }
+    # GitHub refreshes Linguist results asynchronously. Until it catches up,
+    # keep recently added tracked Go modules represented in the generated graph.
+    detected_languages["Go"] = max(detected_languages.get("Go", 0), local_go_bytes)
     total_bytes = sum(detected_languages.values())
     if total_bytes <= 0:
         raise RuntimeError("GitHub reported no source-language bytes")
@@ -84,7 +104,8 @@ def render_language_graph(language_bytes: dict[str, int]) -> str:
     )
 
     lines = [
-        "_Repository source-code languages, measured by GitHub in bytes. "
+        "_Repository source-code languages by detected bytes. GitHub language "
+        "statistics can lag after pushes; tracked Go source is reconciled locally. "
         "Module runtime support is listed separately below._",
         "",
         "| Language | Source bytes | Share |",
@@ -107,21 +128,37 @@ def render_language_graph(language_bytes: dict[str, int]) -> str:
             f"{share:.2f}% |"
         )
 
-    pie_languages = [name for name in ordered_languages if shares[name] > 0]
+    pie_languages = [name for name in ordered_languages if shares[name] >= MIN_PIE_SHARE]
+    other_share = sum(
+        shares[name] for name in ordered_languages if shares[name] < MIN_PIE_SHARE
+    )
+    if other_share > 0:
+        pie_languages.append("Other languages")
     theme = {
-        f"pie{index}": GRAPH_COLORS.get(name, "#94a3b8")
+        f"pie{index}": GRAPH_COLORS.get(name, OTHER_COLOR)
         for index, name in enumerate(pie_languages, 1)
     }
+    theme.update({
+        "darkMode": True,
+        "background": "#0b1220",
+        "textColor": "#e2e8f0",
+        "pieTitleTextColor": "#f8fafc",
+        "pieSectionTextColor": "#0f172a",
+        "pieLegendTextColor": "#e2e8f0",
+        "pieStrokeColor": "#0b1220",
+        "pieStrokeWidth": "2px",
+    })
     lines.extend([
         "",
         "```mermaid",
         f"%%{{init: {{\"theme\":\"base\",\"themeVariables\":{json.dumps(theme)}}}}}%%",
-        "pie showData",
+        "pie",
         '    title "Repository language share"',
     ])
     for language in pie_languages:
-        label = json.dumps(f"{language} ({shares[language]:.1f}%)", ensure_ascii=False)
-        lines.append(f"    {label} : {shares[language]:.4f}")
+        share = other_share if language == "Other languages" else shares[language]
+        label = json.dumps(f"{language} ({share:.1f}%)", ensure_ascii=False)
+        lines.append(f"    {label} : {share:.2f}")
     lines.append("```")
     return "\n".join(lines)
 
@@ -148,4 +185,5 @@ def update_readme(graph: str) -> None:
 
 if __name__ == "__main__":
     stats = fetch_language_bytes()
-    update_readme(render_language_graph(stats))
+    root = Path(__file__).resolve().parents[2]
+    update_readme(render_language_graph(stats, tracked_go_bytes(root)))
