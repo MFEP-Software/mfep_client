@@ -30,33 +30,20 @@
 <summary>Language Data</summary>
 
 The graph is regenerated on pushes to `main` and weekly from GitHub's detected
-source-code byte counts. It reports repository source languages, not module
+source-code byte counts. The workflow uploads the refreshed README and chart as
+a downloadable artifact. It reports repository source languages, not module
 runtime support; see the table below for supported module languages. See the
 [live GitHub language graph](https://github.com/MFEP-Software/mfep_client/graphs/languages).
 
 <!-- LANGUAGE-SHARE:START -->
-_Automatically generated from GitHub language statistics. The percentages are based on source bytes._
+_Repository source-code languages, measured by GitHub in bytes. Module runtime support is listed separately below._
 
-| Language | Source bytes | Share | Distribution |
-| --- | ---: | ---: | --- |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/rust/rust-original.svg" width="20" height="20" alt="Rust"> Rust | 133,599 | 77.01% | `##################......` |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/python/python-original.svg" width="20" height="20" alt="Python"> Python | 39,893 | 22.99% | `######..................` |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/c/c-original.svg" width="20" height="20" alt="C"> C | 0 | 0.00% | `........................` |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/csharp/csharp-original.svg" width="20" height="20" alt="C#"> C# | 0 | 0.00% | `........................` |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/cplusplus/cplusplus-original.svg" width="20" height="20" alt="C++"> C++ | 0 | 0.00% | `........................` |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/go/go-original.svg" width="20" height="20" alt="Go"> Go | 0 | 0.00% | `........................` |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/haskell/haskell-original.svg" width="20" height="20" alt="Haskell"> Haskell | 0 | 0.00% | `........................` |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/java/java-original.svg" width="20" height="20" alt="Java"> Java | 0 | 0.00% | `........................` |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/javascript/javascript-original.svg" width="20" height="20" alt="JavaScript"> JavaScript | 0 | 0.00% | `........................` |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/lua/lua-original.svg" width="20" height="20" alt="Lua"> Lua | 0 | 0.00% | `........................` |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/ruby/ruby-original.svg" width="20" height="20" alt="Ruby"> Ruby | 0 | 0.00% | `........................` |
+| Language | Source bytes | Share |
+| --- | ---: | ---: |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/rust/rust-original.svg" width="20" height="20" alt="Rust"> Rust | 133,599 | 77.01% |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/python/python-original.svg" width="20" height="20" alt="Python"> Python | 39,893 | 22.99% |
 
-```mermaid
-pie showData
-    title Source-language share
-    "Rust — 77.01%" : 77.01
-    "Python — 22.99%" : 22.99
-```
+![Repository source-language pie chart](.github/assets/language-share.svg)
 <!-- LANGUAGE-SHARE:END -->
 
 </details>

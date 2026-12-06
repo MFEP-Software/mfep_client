@@ -9,8 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
   update-language-graph:
@@ -25,12 +24,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python .github/scripts/update_language_graph.py
-      - name: Open or update language graph PR
-        uses: peter-evans/create-pull-request@v7
+      - name: Upload refreshed README and chart
+        uses: actions/upload-artifact@v4
         with:
-          token: ${{ github.token }}
-          commit-message: "docs: refresh README language graph"
-          title: "docs: refresh README language graph"
-          body: "Automated refresh of the README language share from GitHub repository statistics."
-          branch: automation/readme-language-graph
-          delete-branch: true
+          name: readme-language-graph
+          path: |
+            README.md
+            .github/assets/language-share.svg
+          if-no-files-found: error

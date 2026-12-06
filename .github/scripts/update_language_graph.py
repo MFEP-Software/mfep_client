@@ -20,9 +20,9 @@ LANGUAGE_ICONS = {
     "Haskell": "haskell/haskell-original.svg",
 }
 DEVICON_BASE = "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons"
+GRAPH_COLORS = ["#8b5cf6", "#38bdf8", "#34d399", "#fbbf24", "#fb7185", "#a3e635", "#22d3ee"]
 START_MARKER = "<!-- LANGUAGE-SHARE:START -->"
 END_MARKER = "<!-- LANGUAGE-SHARE:END -->"
-BAR_WIDTH = 24
 
 
 def fetch_language_bytes() -> dict[str, int]:
@@ -50,7 +50,6 @@ def fetch_language_bytes() -> dict[str, int]:
 
 
 def render_language_graph(language_bytes: dict[str, int]) -> str:
-    supported_languages = set(LANGUAGE_ICONS)
     detected_languages = {
         name: int(size)
         for name, size in language_bytes.items()
@@ -60,7 +59,7 @@ def render_language_graph(language_bytes: dict[str, int]) -> str:
     if total_bytes <= 0:
         raise RuntimeError("GitHub reported no source-language bytes")
 
-    languages = supported_languages | set(detected_languages)
+    languages = set(detected_languages)
     shares = {
         name: detected_languages.get(name, 0) * 100.0 / total_bytes
         for name in languages
@@ -71,20 +70,16 @@ def render_language_graph(language_bytes: dict[str, int]) -> str:
     )
 
     lines = [
-        "_Automatically generated from GitHub language statistics. The percentages "
-        "are based on source bytes._",
+        "_Repository source-code languages, measured by GitHub in bytes. "
+        "Module runtime support is listed separately below._",
         "",
-        "| Language | Source bytes | Share | Distribution |",
-        "| --- | ---: | ---: | --- |",
+        "| Language | Source bytes | Share |",
+        "| --- | ---: | ---: |",
     ]
 
     for language in ordered_languages:
         byte_count = detected_languages.get(language, 0)
         share = shares[language]
-        filled = round(share * BAR_WIDTH / 100)
-        if byte_count and filled == 0:
-            filled = 1
-        bar = "#" * filled + "." * (BAR_WIDTH - filled)
         icon_path = LANGUAGE_ICONS.get(language)
         if icon_path:
             icon = (
@@ -95,17 +90,52 @@ def render_language_graph(language_bytes: dict[str, int]) -> str:
             icon = "💻"
         lines.append(
             f"| {icon} {html.escape(language)} | {byte_count:,} | "
-            f"{share:.2f}% | `{bar}` |"
+            f"{share:.2f}% |"
         )
 
-    lines.extend(["", "```mermaid", "pie showData", "    title Source-language share"])
-    for language in ordered_languages:
-        share = shares[language]
-        if share > 0:
-            label = json.dumps(f"{language} — {share:.2f}%", ensure_ascii=False)
-            lines.append(f"    {label} : {share:.2f}")
-    lines.append("```")
+    lines.extend(["", "![Repository source-language pie chart](.github/assets/language-share.svg)"])
     return "\n".join(lines)
+
+
+def render_language_svg(language_bytes: dict[str, int]) -> str:
+    values = sorted(
+        ((name, int(size)) for name, size in language_bytes.items() if isinstance(size, int) and size > 0),
+        key=lambda item: (-item[1], item[0].casefold()),
+    )
+    total = sum(size for _, size in values)
+    if not total:
+        raise RuntimeError("GitHub reported no source-language bytes")
+
+    cx, cy, radius = 145, 150, 104
+    angle = -90.0
+    paths = []
+    legend = []
+    for index, (language, size) in enumerate(values):
+        share = size / total
+        end = angle + share * 360
+        color = GRAPH_COLORS[index % len(GRAPH_COLORS)]
+        if share >= 0.999999:
+            path = f'<circle cx="{cx}" cy="{cy}" r="{radius}" fill="{color}"/>'
+        else:
+            import math
+            x1 = cx + radius * math.cos(math.radians(angle))
+            y1 = cy + radius * math.sin(math.radians(angle))
+            x2 = cx + radius * math.cos(math.radians(end))
+            y2 = cy + radius * math.sin(math.radians(end))
+            large = 1 if share > 0.5 else 0
+            path = f'<path d="M {cx} {cy} L {x1:.2f} {y1:.2f} A {radius} {radius} 0 {large} 1 {x2:.2f} {y2:.2f} Z" fill="{color}" stroke="#0b1220" stroke-width="2"/>'
+        paths.append(path)
+        y = 78 + index * 36
+        legend.append(f'<circle cx="300" cy="{y}" r="6" fill="{color}"/><text x="316" y="{y+5}" fill="#e2e8f0" font-family="Arial,sans-serif" font-size="15">{html.escape(language)}  {share*100:.1f}%</text>')
+        angle = end
+    return '\n'.join([
+        '<svg xmlns="http://www.w3.org/2000/svg" width="560" height="300" viewBox="0 0 560 300" role="img" aria-labelledby="title desc">',
+        '<title id="title">Repository source-language share</title>',
+        '<desc id="desc">Pie chart of source bytes by programming language.</desc>',
+        '<rect width="560" height="300" rx="18" fill="#0b1220"/>',
+        '<text x="28" y="34" fill="#f8fafc" font-family="Arial,sans-serif" font-size="18" font-weight="700">Repository language share</text>',
+        *paths, *legend, '</svg>',
+    ])
 
 
 def update_readme(graph: str) -> None:
@@ -128,5 +158,13 @@ def update_readme(graph: str) -> None:
         readme_path.write_text(updated_readme, encoding="utf-8", newline="")
 
 
+def update_svg(language_bytes: dict[str, int]) -> None:
+    path = Path(__file__).resolve().parents[1] / "assets" / "language-share.svg"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(render_language_svg(language_bytes), encoding="utf-8", newline="")
+
+
 if __name__ == "__main__":
-    update_readme(render_language_graph(fetch_language_bytes()))
+    stats = fetch_language_bytes()
+    update_readme(render_language_graph(stats))
+    update_svg(stats)

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="300" viewBox="0 0 560 300" role="img" aria-labelledby="title desc">
+<title id="title">Repository source-language share</title>
+<desc id="desc">Pie chart of source bytes by programming language.</desc>
+<rect width="560" height="300" rx="18" fill="#0b1220"/>
+<text x="28" y="34" fill="#f8fafc" font-family="Arial,sans-serif" font-size="18" font-weight="700">Repository language share</text>
+<path d="M 145 150 L 145.00 46.00 A 104 104 0 1 1 41.82 136.93 Z" fill="#8b5cf6" stroke="#0b1220" stroke-width="2"/>
+<path d="M 145 150 L 41.82 136.93 A 104 104 0 0 1 145.00 46.00 Z" fill="#38bdf8" stroke="#0b1220" stroke-width="2"/>
+<circle cx="300" cy="78" r="6" fill="#8b5cf6"/><text x="316" y="83" fill="#e2e8f0" font-family="Arial,sans-serif" font-size="15">Rust  77.0%</text>
+<circle cx="300" cy="114" r="6" fill="#38bdf8"/><text x="316" y="119" fill="#e2e8f0" font-family="Arial,sans-serif" font-size="15">Python  23.0%</text>
+</svg>

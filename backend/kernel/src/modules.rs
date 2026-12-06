@@ -3406,7 +3406,9 @@ for _ in sys.stdin:
             .collect::<HashSet<_>>();
         assert_eq!(
             configured_tools,
-            HashSet::from(["python", "node", "java", "go", "clang", "ruby", "rust"])
+            HashSet::from([
+                "python", "node", "java", "go", "clang", "ruby", "rust", "ghc", "dotnet"
+            ])
         );
     }
 
@@ -3418,12 +3420,12 @@ for _ in sys.stdin:
         validate_runtime_project_config(&config_path).unwrap();
         let smoke = project.join("smoke");
         let tools = [
-            "python =", "node =", "java =", "go =", "clang =", "ruby =", "rust =",
+            "python =", "node =", "java =", "go =", "clang =", "ruby =", "rust =", "ghc =", "dotnet =",
         ];
         for tool in tools {
             assert!(config.contains(tool), "missing runtime config for {tool}");
         }
-        for removed_tool in ["dotnet =", "lua =", "ghc ="] {
+        for removed_tool in ["lua ="] {
             assert!(
                 !config.contains(removed_tool),
                 "unexpected runtime config for {removed_tool}"
