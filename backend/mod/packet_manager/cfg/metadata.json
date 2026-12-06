@@ -1,0 +1,1 @@
+{"name":"packet_manager","version":"0.1.0","author":"MFEP","description":"Validated Wi-Fi and ESP-NOW packet transport.","entrypoint":"src/main.rs"}

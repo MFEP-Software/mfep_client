@@ -29,4 +29,4 @@ jobs:
       - name: Build every default target
         run: cargo build --all-targets --release
       - name: Check optional built-in modules
-        run: cargo check --all-targets --features cache-addon,log-addon,update-addon
+        run: cargo check --all-targets --features log-addon,update-addon

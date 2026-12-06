@@ -1,0 +1,1 @@
+{"name":"espnow","version":"0.1.0","author":"MFEP","description":"ESP-NOW bridge client through the ESP32.","entrypoint":"src/main.rs"}

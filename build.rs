@@ -30,7 +30,6 @@ fn is_builtin_rust_module(path: &Path) -> bool {
                         | "files"
                         | "connector"
                         | "net_diag"
-                        | "cache"
                         | "log"
                         | "update"
                 )
@@ -104,11 +103,10 @@ fn main() {
         "files",
         "connector",
         "net_diag",
-        "cache",
         "log",
         "update",
     ] {
-        if matches!(addon, "cache" | "log" | "update") && !optional_addon_enabled(addon) {
+        if matches!(addon, "log" | "update") && !optional_addon_enabled(addon) {
             continue;
         }
         let bin_name = format!("{}{}", addon, ext);
@@ -148,11 +146,14 @@ fn main() {
             if !path.is_file() {
                 continue;
             }
+            if path.file_stem().and_then(|name| name.to_str()) == Some("cache") {
+                continue;
+            }
             if path
                 .file_stem()
                 .and_then(|name| name.to_str())
                 .is_some_and(|name| {
-                    matches!(name, "cache" | "log" | "update") && !optional_addon_enabled(name)
+                    matches!(name, "log" | "update") && !optional_addon_enabled(name)
                 })
             {
                 continue;

@@ -1,6 +1,6 @@
 [package]
 name = "mfep_client"
-version = "0.7.5"
+version = "0.8.0"
 edition = "2024"
 
 [[bin]]
@@ -32,11 +32,6 @@ name = "net_diag"
 path = "backend/mod/net_diag.rs"
 
 [[bin]]
-name = "cache"
-path = "backend/mod/cache.rs"
-required-features = ["cache-addon"]
-
-[[bin]]
 name = "log"
 path = "backend/mod/log.rs"
 required-features = ["log-addon"]
@@ -48,7 +43,6 @@ required-features = ["update-addon"]
 
 [features]
 default = []
-cache-addon = []
 log-addon = []
 update-addon = ["dep:semver"]
 

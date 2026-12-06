@@ -94,6 +94,8 @@ pie showData
 MFEP is a modular vehicle systems client. Its Rust kernel runs built-in
 features and independently developed modules as supervised subprocesses.
 
+
+
 ## Architecture and startup
 
 Each module runs as its own subprocess. The kernel checks the installed toolchains,
@@ -546,7 +548,7 @@ Built-in actions include:
 | `kernel_ready` | `{}` | Report kernel readiness and active modules |
 | `kernel_modules` | `{}` | List loaded modules |
 | `kernel_stats` | `{}` | Read application resource metrics |
-| `cache` | `{"cmd":"stats"}` | Report recursive cache file, directory, and byte totals; `clear` removes cache entries |
+| `cache` | `{"cmd":"stats"}` | Go subprocess reports recursive cache usage; `clear` safely removes cache entries |
 | `log` | `{"cmd":"read","level":"ERROR","source":"kernel","limit":50}` | Read or export logs with optional level/source filters; also supports `write` and `clear` |
 | `update` | `{"cmd":"version"}` | Report the installed version and compatible asset; also supports check, install, and restart |
 
@@ -559,9 +561,9 @@ The network diagnostics module also supports `resolve` for DNS lookups, and the
 connector's `status` command checks whether the kernel responds.
 
 Custom module actions use the module filename stem, such as `hello`. The
-`cache`, `log`, and `update` actions are built into the kernel and cannot be
-overridden by a source module. To clear the cache from the frontend or another
-kernel client, send:
+`log` and `update` are reserved add-ons. `cache` is a regular Go module under
+`backend/mod/cache`, discovered and launched like other advanced modules. To
+clear the cache from the frontend or another kernel client, send:
 
 ```json
 {"action":"cache","payload":{"cmd":"clear"}}
@@ -583,18 +585,17 @@ variable. Other useful environment variables are `MOD_NAME`, `MFEP_CACHE_DIR`,
 Application logs are stored in `application.log` under the data directory.
 The `log` action supports `write`, `read`, `export`, and `clear`.
 
-The `cache`, `log`, and `update` handlers are standalone Rust module binaries,
-not part of the kernel binary. Build selected add-ons before the kernel to
-package them. Requests use the normal module process dispatch and resource
-policy:
+The Go `cache`, `espnow`, and `packet_manager` modules are automatically
+compiled on first load. They use the configured Go toolchain. The optional Rust
+`log` and `update` add-ons can be packaged separately:
 
 ```powershell
-cargo build --release --features cache-addon,log-addon,update-addon --bin cache --bin log --bin update
-cargo build --release --features cache-addon,log-addon,update-addon --bin mfep_sys
+cargo build --release --features log-addon,update-addon --bin log --bin update
+cargo build --release --features log-addon,update-addon --bin mfep_sys
 ```
 
-The kernel embeds only add-ons enabled by the corresponding Cargo features.
-Omitted add-ons are not loaded, and requests to them return an explicit error.
+The kernel embeds only `log` and `update` add-ons enabled by Cargo features.
+Requests to omitted add-ons return an explicit error.
 
 The `update` action checks the project's GitHub version and release assets. When
 a compatible release is available, the updater verifies its SHA-256 checksum,

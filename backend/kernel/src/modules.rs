@@ -31,7 +31,7 @@ fn io_error(error: &std::io::Error) -> String {
 }
 
 pub(crate) fn is_reserved_builtin_module(name: &str) -> bool {
-    matches!(name, "cache" | "log" | "update")
+    matches!(name, "log" | "update")
 }
 
 pub(crate) fn set_startup_env_var(name: &str, value: impl AsRef<std::ffi::OsStr>) {
@@ -157,8 +157,6 @@ const RUNTIME_DEPENDENCY_GROUPS: &[&str] = &[
     "cpp",
     "ruby",
     "rust",
-    "haskell",
-    "csharp",
     "haskell",
     "csharp",
 ];
@@ -3383,7 +3381,7 @@ for _ in sys.stdin:
             std::process::id()
         ));
         fs::create_dir_all(&root).unwrap();
-        for name in ["cache", "log", "update"] {
+        for name in ["log", "update"] {
             fs::write(
                 root.join(format!("{name}.rs")),
                 "not compiled into the kernel",

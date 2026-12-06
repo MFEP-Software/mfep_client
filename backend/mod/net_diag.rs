@@ -12,7 +12,14 @@ fn main() {
         if line.trim().is_empty() {
             continue;
         }
-        let req: Value = serde_json::from_str(&line).unwrap_or(json!({}));
+        let req: Value = match serde_json::from_str(&line) {
+            Ok(req) => req,
+            Err(error) => {
+                let _ = writeln!(stdout, "{}", json!({"error":format!("invalid JSON: {error}")}));
+                let _ = stdout.flush();
+                continue;
+            }
+        };
         let cmd = req["cmd"].as_str().unwrap_or("scan");
 
         if cmd == "__health__" {
@@ -45,27 +52,44 @@ fn main() {
         }
 
         let host = req["host"].as_str().unwrap_or("127.0.0.1");
-        let ports: Vec<u16> = req["ports"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|v| v.as_u64().map(|p| p as u16))
-                    .collect()
-            })
-            .unwrap_or_else(|| vec![502, 503, 504, 505, 506, 507, 19090]);
+        let timeout_ms = req["timeout_ms"].as_u64().unwrap_or(150).clamp(10, 2_000);
+        let ports: Vec<u16> = match req["ports"].as_array() {
+            Some(values) if values.len() <= 256 => {
+                let mut ports = Vec::with_capacity(values.len());
+                let mut invalid = false;
+                for value in values {
+                    match value.as_u64().filter(|port| (1..=u16::MAX as u64).contains(port)) {
+                        Some(port) => ports.push(port as u16),
+                        None => invalid = true,
+                    }
+                }
+                if invalid {
+                    let _ = writeln!(stdout, "{}", json!({"error":"ports must be integers from 1 to 65535"}));
+                    let _ = stdout.flush();
+                    continue;
+                }
+                ports
+            }
+            Some(_) => {
+                let _ = writeln!(stdout, "{}", json!({"error":"scan accepts at most 256 ports"}));
+                let _ = stdout.flush();
+                continue;
+            }
+            None => vec![502, 503, 504, 505, 506, 507, 19090],
+        };
 
         let mut open = vec![];
         for port in ports {
             if let Ok(mut addrs) = format!("{}:{}", host, port).to_socket_addrs() {
                 if let Some(addr) = addrs.next() {
-                    if TcpStream::connect_timeout(&addr, Duration::from_millis(150)).is_ok() {
+                    if TcpStream::connect_timeout(&addr, Duration::from_millis(timeout_ms)).is_ok() {
                         open.push(port);
                     }
                 }
             }
         }
 
-        writeln!(stdout, "{}", json!({ "host": host, "open_ports": open })).unwrap();
+        writeln!(stdout, "{}", json!({ "host": host, "open_ports": open, "timeout_ms": timeout_ms })).unwrap();
         stdout.flush().unwrap();
     }
 }

@@ -1,5 +1,5 @@
 # Rust build output; keep Cargo.lock tracked for reproducible application builds.
-/target/
+target/
 
 # Python bytecode
 __pycache__/
@@ -21,3 +21,4 @@ __pycache__/
 /backend/data/system_boot.log
 /backend/data/kernel_tcp.log
 /backend/data/application.log
+.md
