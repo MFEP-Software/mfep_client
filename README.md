@@ -30,8 +30,8 @@
 <summary>Language Data</summary>
 
 The graph is regenerated on pushes to `main` and weekly from GitHub's detected
-source-code byte counts. The workflow uploads the refreshed README and chart as
-a downloadable artifact. It reports repository source languages, not module
+source-code byte counts and commits the refreshed README and chart to `main`.
+It reports repository source languages, not module
 runtime support; see the table below for supported module languages. See the
 [live GitHub language graph](https://github.com/MFEP-Software/mfep_client/graphs/languages).
 
@@ -40,10 +40,16 @@ _Repository source-code languages, measured by GitHub in bytes. Module runtime s
 
 | Language | Source bytes | Share |
 | --- | ---: | ---: |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/rust/rust-original.svg" width="20" height="20" alt="Rust"> Rust | 133,599 | 77.01% |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/python/python-original.svg" width="20" height="20" alt="Python"> Python | 39,893 | 22.99% |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/rust/rust-original.svg" width="20" height="20" alt="Rust"> Rust | 190,386 | 82.68% |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/python/python-original.svg" width="20" height="20" alt="Python"> Python | 39,893 | 17.32% |
 
-![Repository source-language pie chart](.github/assets/language-share.svg)
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"pie1": "#dea584", "pie2": "#3572a5"}}}%%
+pie showData
+    title "Repository language share"
+    "Rust (82.7%)" : 82.6762
+    "Python (17.3%)" : 17.3238
+```
 <!-- LANGUAGE-SHARE:END -->
 
 </details>
