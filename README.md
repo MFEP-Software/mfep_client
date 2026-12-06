@@ -40,15 +40,29 @@ _Repository source-code languages, measured by GitHub in bytes. Module runtime s
 
 | Language | Source bytes | Share |
 | --- | ---: | ---: |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/rust/rust-original.svg" width="20" height="20" alt="Rust"> Rust | 190,386 | 82.68% |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/python/python-original.svg" width="20" height="20" alt="Python"> Python | 39,893 | 17.32% |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/rust/rust-original.svg" width="20" height="20" alt="Rust"> Rust | 275,239 | 85.06% |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/python/python-original.svg" width="20" height="20" alt="Python"> Python | 47,900 | 14.80% |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/java/java-original.svg" width="20" height="20" alt="Java"> Java | 120 | 0.04% |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/cplusplus/cplusplus-original.svg" width="20" height="20" alt="C++"> C++ | 88 | 0.03% |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/c/c-original.svg" width="20" height="20" alt="C"> C | 82 | 0.03% |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/go/go-original.svg" width="20" height="20" alt="Go"> Go | 76 | 0.02% |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/javascript/javascript-original.svg" width="20" height="20" alt="JavaScript"> JavaScript | 32 | 0.01% |
+| 💻 TypeScript | 32 | 0.01% |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/ruby/ruby-original.svg" width="20" height="20" alt="Ruby"> Ruby | 23 | 0.01% |
 
 ```mermaid
-%%{init: {"theme":"base","themeVariables":{"pie1": "#dea584", "pie2": "#3572a5"}}}%%
+%%{init: {"theme":"base","themeVariables":{"pie1": "#dea584", "pie2": "#3572a5", "pie3": "#b07219", "pie4": "#f34b7d", "pie5": "#555555", "pie6": "#00add8", "pie7": "#f1e05a", "pie8": "#94a3b8", "pie9": "#701516"}}}%%
 pie showData
     title "Repository language share"
-    "Rust (82.7%)" : 82.6762
-    "Python (17.3%)" : 17.3238
+    "Rust (85.1%)" : 85.0574
+    "Python (14.8%)" : 14.8026
+    "Java (0.0%)" : 0.0371
+    "C++ (0.0%)" : 0.0272
+    "C (0.0%)" : 0.0253
+    "Go (0.0%)" : 0.0235
+    "JavaScript (0.0%)" : 0.0099
+    "TypeScript (0.0%)" : 0.0099
+    "Ruby (0.0%)" : 0.0071
 ```
 <!-- LANGUAGE-SHARE:END -->
 
