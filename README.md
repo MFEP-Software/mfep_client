@@ -36,33 +36,28 @@ runtime support; see the table below for supported module languages. See the
 [live GitHub language graph](https://github.com/MFEP-Software/mfep_client/graphs/languages).
 
 <!-- LANGUAGE-SHARE:START -->
-_Repository source-code languages, measured by GitHub in bytes. Module runtime support is listed separately below._
+_Repository source-code languages by detected bytes. GitHub language statistics can lag after pushes; tracked Go source is reconciled locally. Module runtime support is listed separately below._
 
 | Language | Source bytes | Share |
 | --- | ---: | ---: |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/rust/rust-original.svg" width="20" height="20" alt="Rust"> Rust | 275,239 | 85.06% |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/python/python-original.svg" width="20" height="20" alt="Python"> Python | 47,900 | 14.80% |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/rust/rust-original.svg" width="20" height="20" alt="Rust"> Rust | 275,239 | 83.14% |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/python/python-original.svg" width="20" height="20" alt="Python"> Python | 47,900 | 14.47% |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/go/go-original.svg" width="20" height="20" alt="Go"> Go | 7,545 | 2.28% |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/java/java-original.svg" width="20" height="20" alt="Java"> Java | 120 | 0.04% |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/cplusplus/cplusplus-original.svg" width="20" height="20" alt="C++"> C++ | 88 | 0.03% |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/c/c-original.svg" width="20" height="20" alt="C"> C | 82 | 0.03% |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/go/go-original.svg" width="20" height="20" alt="Go"> Go | 76 | 0.02% |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/c/c-original.svg" width="20" height="20" alt="C"> C | 82 | 0.02% |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/javascript/javascript-original.svg" width="20" height="20" alt="JavaScript"> JavaScript | 32 | 0.01% |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/typescript/typescript-original.svg" width="20" height="20" alt="TypeScript"> TypeScript | 32 | 0.01% |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/ruby/ruby-original.svg" width="20" height="20" alt="Ruby"> Ruby | 23 | 0.01% |
 
 ```mermaid
-%%{init: {"theme":"base","themeVariables":{"pie1": "#dea584", "pie2": "#3572a5", "pie3": "#b07219", "pie4": "#f34b7d", "pie5": "#555555", "pie6": "#00add8", "pie7": "#f1e05a", "pie8": "#3178c6", "pie9": "#701516"}}}%%
-pie showData
+%%{init: {"theme":"base","themeVariables":{"pie1": "#dea584", "pie2": "#3572a5", "pie3": "#00add8", "pie4": "#94a3b8", "darkMode": true, "background": "#0b1220", "textColor": "#e2e8f0", "pieTitleTextColor": "#f8fafc", "pieSectionTextColor": "#0f172a", "pieLegendTextColor": "#e2e8f0", "pieStrokeColor": "#0b1220", "pieStrokeWidth": "2px"}}}%%
+pie
     title "Repository language share"
-    "Rust (85.1%)" : 85.0574
-    "Python (14.8%)" : 14.8026
-    "Java (0.0%)" : 0.0371
-    "C++ (0.0%)" : 0.0272
-    "C (0.0%)" : 0.0253
-    "Go (0.0%)" : 0.0235
-    "JavaScript (0.0%)" : 0.0099
-    "TypeScript (0.0%)" : 0.0099
-    "Ruby (0.0%)" : 0.0071
+    "Rust (83.1%)" : 83.14
+    "Python (14.5%)" : 14.47
+    "Go (2.3%)" : 2.28
+    "Other languages (0.1%)" : 0.11
 ```
 <!-- LANGUAGE-SHARE:END -->
 
