@@ -27,10 +27,10 @@
 ## Project source-language share
 
 <details>
-<summary>Language Data</summary>
+<summary>Show language data and pie chart</summary>
 
 The graph is regenerated on pushes to `main` and weekly from GitHub's detected
-source-code byte counts and commits the refreshed README and chart to `main`.
+source-code byte counts and commits the refreshed README to `main`.
 It reports repository source languages, not module
 runtime support; see the table below for supported module languages. See the
 [live GitHub language graph](https://github.com/MFEP-Software/mfep_client/graphs/languages).
@@ -47,19 +47,11 @@ _Repository source-code languages, measured by GitHub in bytes. Module runtime s
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/c/c-original.svg" width="20" height="20" alt="C"> C | 82 | 0.03% |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/go/go-original.svg" width="20" height="20" alt="Go"> Go | 76 | 0.02% |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/javascript/javascript-original.svg" width="20" height="20" alt="JavaScript"> JavaScript | 32 | 0.01% |
-<<<<<<< HEAD
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/typescript/typescript-original.svg" width="20" height="20" alt="TypeScript"> TypeScript | 32 | 0.01% |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/ruby/ruby-original.svg" width="20" height="20" alt="Ruby"> Ruby | 23 | 0.01% |
 
 ```mermaid
 %%{init: {"theme":"base","themeVariables":{"pie1": "#dea584", "pie2": "#3572a5", "pie3": "#b07219", "pie4": "#f34b7d", "pie5": "#555555", "pie6": "#00add8", "pie7": "#f1e05a", "pie8": "#3178c6", "pie9": "#701516"}}}%%
-=======
-| 💻 TypeScript | 32 | 0.01% |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/ruby/ruby-original.svg" width="20" height="20" alt="Ruby"> Ruby | 23 | 0.01% |
-
-```mermaid
-%%{init: {"theme":"base","themeVariables":{"pie1": "#dea584", "pie2": "#3572a5", "pie3": "#b07219", "pie4": "#f34b7d", "pie5": "#555555", "pie6": "#00add8", "pie7": "#f1e05a", "pie8": "#94a3b8", "pie9": "#701516"}}}%%
->>>>>>> dd0eff9d55dcfef0b1a11e99398073671524b245
 pie showData
     title "Repository language share"
     "Rust (85.1%)" : 85.0574
@@ -72,38 +64,6 @@ pie showData
     "TypeScript (0.0%)" : 0.0099
     "Ruby (0.0%)" : 0.0071
 ```
-
-### Language share over time
-
-Weekly snapshots from GitHub language statistics (up to 52 weeks).
-
-```mermaid
-xychart-beta
-    title "Language share by week (%)"
-    x-axis ["2026-W49"]
-    y-axis "Share (%)" 0 --> 100
-    line [0.03]
-    line [0.03]
-    line [0.02]
-    line [0.04]
-    line [0.01]
-    line [14.8]
-    line [0.01]
-    line [85.06]
-    line [0.01]
-```
-
-| Language | Latest share | Change since first snapshot |
-| --- | ---: | ---: |
-| C | 0.03% | +0.00 pp |
-| C++ | 0.03% | +0.00 pp |
-| Go | 0.02% | +0.00 pp |
-| Java | 0.04% | +0.00 pp |
-| JavaScript | 0.01% | +0.00 pp |
-| Python | 14.80% | +0.00 pp |
-| Ruby | 0.01% | +0.00 pp |
-| Rust | 85.06% | +0.00 pp |
-| TypeScript | 0.01% | +0.00 pp |
 <!-- LANGUAGE-SHARE:END -->
 
 </details>

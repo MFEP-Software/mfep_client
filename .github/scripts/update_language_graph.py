@@ -1,5 +1,4 @@
 import html
-from datetime import datetime, timezone
 import json
 import os
 import re
@@ -64,7 +63,7 @@ def fetch_language_bytes() -> dict[str, int]:
     return language_bytes
 
 
-def render_language_graph(language_bytes: dict[str, int], history: list[dict] | None = None) -> str:
+def render_language_graph(language_bytes: dict[str, int]) -> str:
     detected_languages = {
         name: int(size)
         for name, size in language_bytes.items()
@@ -124,25 +123,6 @@ def render_language_graph(language_bytes: dict[str, int], history: list[dict] | 
         label = json.dumps(f"{language} ({shares[language]:.1f}%)", ensure_ascii=False)
         lines.append(f"    {label} : {shares[language]:.4f}")
     lines.append("```")
-    if history:
-        timeline = history[-12:]
-        names = sorted({name for point in timeline for name, value in point["languages"].items() if value > 0})
-        if names:
-            labels = [point["week"] for point in timeline]
-            totals = [sum(point["languages"].values()) for point in timeline]
-            lines.extend(["", "### Language share over time", "", "The workflow stores one snapshot per week (up to 52 weeks). Trend charts appear after the next weekly snapshot."])
-            if len(timeline) > 1:
-                top_names = sorted(names, key=lambda name: timeline[-1]["languages"].get(name, 0), reverse=True)[:4]
-                for name in top_names:
-                    values = [round(point["languages"].get(name, 0) * 100 / total, 2) if total else 0 for point, total in zip(timeline, totals)]
-                    lines.extend(["", f"#### {html.escape(name)} share", "", "```mermaid", "xychart-beta", f"    title \"{html.escape(name)} share by week (%)\"", f"    x-axis {json.dumps(labels)}", "    y-axis \"Share (%)\" 0 --> 100", f"    line {json.dumps(values)}", "```"])
-            lines.extend(["", "| Language | Latest share | Change since first snapshot |", "| --- | ---: | ---: |"])
-            latest_total = totals[-1]
-            first_total = totals[0]
-            for name in names:
-                latest = timeline[-1]["languages"].get(name, 0) * 100 / latest_total if latest_total else 0
-                first = timeline[0]["languages"].get(name, 0) * 100 / first_total if first_total else 0
-                lines.append(f"| {html.escape(name)} | {latest:.2f}% | {latest-first:+.2f} pp |")
     return "\n".join(lines)
 
 
@@ -166,25 +146,6 @@ def update_readme(graph: str) -> None:
         readme_path.write_text(updated_readme, encoding="utf-8", newline="")
 
 
-def update_history(language_bytes: dict[str, int]) -> list[dict]:
-    path = Path(__file__).resolve().parents[1] / "data" / "language-history.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists():
-        history = json.loads(path.read_text(encoding="utf-8"))
-    else:
-        history = []
-    week = datetime.now(timezone.utc).strftime("%G-W%V")
-    snapshot = {"week": week, "languages": {name: int(size) for name, size in language_bytes.items() if isinstance(size, int) and size >= 0}}
-    if history and history[-1].get("week") == week:
-        history[-1] = snapshot
-    else:
-        history.append(snapshot)
-    history = history[-52:]
-    path.write_text(json.dumps(history, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    return history
-
-
 if __name__ == "__main__":
     stats = fetch_language_bytes()
-    history = update_history(stats)
-    update_readme(render_language_graph(stats, history))
+    update_readme(render_language_graph(stats))

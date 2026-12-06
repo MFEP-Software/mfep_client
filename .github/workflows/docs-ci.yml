@@ -1,0 +1,32 @@
+name: Documentation checks
+
+on:
+  push:
+    paths:
+      - "README.md"
+      - ".github/scripts/update_language_graph.py"
+      - ".github/scripts/check_readme.py"
+      - ".github/workflows/docs-ci.yml"
+  pull_request:
+    paths:
+      - "README.md"
+      - ".github/scripts/update_language_graph.py"
+      - ".github/scripts/check_readme.py"
+      - ".github/workflows/docs-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  readme:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Validate README and language graph
+        run: python .github/scripts/check_readme.py
+      - name: Check graph updater syntax
+        run: python -m py_compile .github/scripts/update_language_graph.py
