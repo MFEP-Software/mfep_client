@@ -64,25 +64,6 @@ pie showData
     "TypeScript (0.0%)" : 0.0099
     "Ruby (0.0%)" : 0.0071
 ```
-<<<<<<< HEAD
-=======
-
-### Language share over time
-
-The workflow stores one snapshot per week (up to 52 weeks). Trend charts appear after the next weekly snapshot.
-
-| Language | Latest share | Change since first snapshot |
-| --- | ---: | ---: |
-| C | 0.03% | +0.00 pp |
-| C++ | 0.03% | +0.00 pp |
-| Go | 0.02% | +0.00 pp |
-| Java | 0.04% | +0.00 pp |
-| JavaScript | 0.01% | +0.00 pp |
-| Python | 14.80% | +0.00 pp |
-| Ruby | 0.01% | +0.00 pp |
-| Rust | 85.06% | +0.00 pp |
-| TypeScript | 0.01% | +0.00 pp |
->>>>>>> 294e2f4b6983b504148ae670177eb12e1c76f269
 <!-- LANGUAGE-SHARE:END -->
 
 </details>
