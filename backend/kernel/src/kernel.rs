@@ -1,6 +1,6 @@
 use crate::modules::ModuleManager;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
@@ -61,9 +61,6 @@ impl Kernel {
 
     fn active_modules(&self) -> Vec<Value> {
         let mut active = self.module_manager.list_active();
-        active.push(json!({"name": "cache", "kind": "built-in"}));
-        active.push(json!({"name": "log", "kind": "built-in"}));
-        active.push(json!({"name": "update", "kind": "built-in"}));
         active.sort_by(|left, right| left["name"].as_str().cmp(&right["name"].as_str()));
         active
     }
@@ -192,63 +189,6 @@ impl Kernel {
                 },
                 false,
             ),
-
-            "cache" => match crate::cache::handle(Path::new(&self.cache_dir), &req.payload) {
-                Ok(data) => (
-                    KernelResponse {
-                        status: "ok".into(),
-                        source: "addon:cache".into(),
-                        data,
-                    },
-                    false,
-                ),
-                Err(error) => (
-                    KernelResponse {
-                        status: "error".into(),
-                        source: "addon:cache".into(),
-                        data: json!({"error": error}),
-                    },
-                    false,
-                ),
-            },
-
-            "log" => match crate::log::handle(&self.data_dir, &req.payload) {
-                Ok(data) => (
-                    KernelResponse {
-                        status: "ok".into(),
-                        source: "addon:log".into(),
-                        data,
-                    },
-                    false,
-                ),
-                Err(error) => (
-                    KernelResponse {
-                        status: "error".into(),
-                        source: "addon:log".into(),
-                        data: json!({"error": error}),
-                    },
-                    false,
-                ),
-            },
-
-            "update" => match crate::update::handle(&req.payload).await {
-                Ok(data) => (
-                    KernelResponse {
-                        status: "ok".into(),
-                        source: "addon:update".into(),
-                        data,
-                    },
-                    false,
-                ),
-                Err(error) => (
-                    KernelResponse {
-                        status: "error".into(),
-                        source: "addon:update".into(),
-                        data: json!({"error": error}),
-                    },
-                    false,
-                ),
-            },
 
             "kernel_update_config" => {
                 let target = req.payload["module"].as_str().unwrap_or("");
@@ -409,6 +349,104 @@ impl Kernel {
                 false,
             ),
 
+            "kernel_mod_catalog" => {
+                let mut modules = self.module_manager.catalog(&self.modules_dir);
+                let listed = modules
+                    .iter()
+                    .filter_map(|item| item["name"].as_str().map(str::to_string))
+                    .collect::<HashSet<_>>();
+                for active in self.active_modules() {
+                    let Some(name) = active["name"].as_str() else { continue };
+                    if listed.contains(name) { continue; }
+                    modules.push(json!({
+                        "name": name,
+                        "kind": "built-in",
+                        "language": "Built-in",
+                        "extension": "",
+                        "toolchain_available": true,
+                        "size_bytes": 0,
+                        "enabled": true,
+                        "disabled_marker": false,
+                        "running": true,
+                        "builtin": true,
+                        "metadata": {"name": name, "version": "", "author": "MFEP", "description": "Built-in module"},
+                        "deps": {},
+                        "runtime": active
+                    }));
+                }
+                modules.sort_by(|left, right| left["name"].as_str().cmp(&right["name"].as_str()));
+                (KernelResponse {
+                    status: "ok".into(),
+                    source: "kernel".into(),
+                    data: json!({"modules": modules}),
+                }, false)
+            }
+
+            "kernel_mod_toggle" => {
+                let target = req.payload["module"].as_str().unwrap_or("");
+                let Some(enabled) = req.payload["enabled"].as_bool() else {
+                    return (
+                        KernelResponse {
+                            status: "error".into(),
+                            source: "kernel".into(),
+                            data: json!({ "error": "Missing boolean 'enabled' field" }),
+                        },
+                        false,
+                    );
+                };
+                if target.is_empty() {
+                    return (
+                        KernelResponse {
+                            status: "error".into(),
+                            source: "kernel".into(),
+                            data: json!({ "error": "Missing 'module' field" }),
+                        },
+                        false,
+                    );
+                }
+                let old_value = self.config["modules"][target]["enabled"].clone();
+                self.config["modules"][target]["enabled"] = json!(enabled);
+                self.module_manager.update_config(self.config.clone());
+                match self
+                    .module_manager
+                    .toggle_module(&self.modules_dir, target, enabled)
+                    .await
+                {
+                    Ok(result) => {
+                        self.save_config();
+                        self.ready = result["verification"].as_array().is_some_and(|items| {
+                            items.iter().all(|item| item[1].as_bool() == Some(true))
+                        });
+                        (
+                            KernelResponse {
+                                status: "ok".into(),
+                                source: "kernel".into(),
+                                data: result,
+                            },
+                            false,
+                        )
+                    }
+                    Err(error) => {
+                        if old_value.is_null() {
+                            self.config["modules"][target]
+                                .as_object_mut()
+                                .map(|cfg| cfg.remove("enabled"));
+                        } else {
+                            self.config["modules"][target]["enabled"] = old_value;
+                        }
+                        self.module_manager.update_config(self.config.clone());
+                        (
+                            KernelResponse {
+                                status: "error".into(),
+                                source: "kernel".into(),
+                                data: json!({ "error": error }),
+                            },
+                            false,
+                        )
+                    }
+                }
+            }
+
             "kernel_reload" => {
                 self.config = Self::load_or_init_config(&self.config_path);
                 self.module_manager.update_config(self.config.clone());
@@ -483,8 +521,7 @@ impl Kernel {
                 metrics["pid"] = json!(proc_info.pid);
                 metrics["local_port"] = json!(proc_info.local_port);
                 metrics["threads_limit"] = json!(proc_info.policy.max_threads);
-                metrics["bandwidth_limit_kbps"] =
-                    json!(proc_info.policy.max_bandwidth_kbps);
+                metrics["bandwidth_limit_kbps"] = json!(proc_info.policy.max_bandwidth_kbps);
 
                 let pid = Pid::from_u32(proc_info.pid);
                 if let Some(process) = self.sys.process(pid) {
@@ -503,10 +540,6 @@ impl Kernel {
                 }
             }
             module_metrics[name] = metrics;
-        }
-
-        for name in ["cache", "log", "update"] {
-            module_metrics[name] = json!({ "kind": "built-in" });
         }
 
         let mut application_cpu_percent = 0.0_f32;
@@ -560,10 +593,6 @@ mod tests {
         assert!(client["processes"].as_u64().unwrap() >= 1);
         assert!(telemetry["system"]["global_cpu_percent"].is_null());
         assert!(telemetry["system"]["total_ram_mb"].is_null());
-        for name in ["cache", "log", "update"] {
-            assert_eq!(telemetry["modules"][name]["kind"], "built-in");
-        }
-
         fs::remove_dir_all(root).unwrap();
     }
 }

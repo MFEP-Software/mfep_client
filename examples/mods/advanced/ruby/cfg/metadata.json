@@ -1,0 +1,7 @@
+{
+  "name": "advanced_ruby",
+  "version": "1.0.0",
+  "author": "MFEP example",
+  "description": "Advanced Ruby module with a helper source file.",
+  "entrypoint": "src/main.rb"
+}

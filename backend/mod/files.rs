@@ -1,4 +1,4 @@
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::env;
 use std::fs;
 use std::io::{self, BufRead, Write};
@@ -21,7 +21,10 @@ fn main() {
             continue;
         }
 
-        let path = resolve_target_path(req["path"].as_str().unwrap_or("."), req["in_cache"].as_bool().unwrap_or(false));
+        let path = resolve_target_path(
+            req["path"].as_str().unwrap_or("."),
+            req["in_cache"].as_bool().unwrap_or(false),
+        );
 
         let response = match cmd {
             "list" => match fs::read_dir(&path) {
@@ -71,10 +74,16 @@ fn main() {
             "write_bytes" => {
                 let bytes: Vec<u8> = req["bytes"]
                     .as_array()
-                    .map(|a| a.iter().filter_map(|v| v.as_u64().map(|n| n as u8)).collect())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_u64().map(|n| n as u8))
+                            .collect()
+                    })
                     .unwrap_or_default();
                 match fs::write(&path, &bytes) {
-                    Ok(_) => json!({ "status": "ok", "path": path.to_string_lossy(), "written": bytes.len() }),
+                    Ok(_) => {
+                        json!({ "status": "ok", "path": path.to_string_lossy(), "written": bytes.len() })
+                    }
                     Err(e) => json!({ "error": e.to_string() }),
                 }
             }
@@ -82,7 +91,9 @@ fn main() {
                 Ok(_) => json!({ "status": "deleted", "path": path.to_string_lossy() }),
                 Err(e) => json!({ "error": e.to_string() }),
             },
-            _ => json!({ "addon": "files", "commands": ["list", "stat", "read_bytes", "write_bytes", "delete"] }),
+            _ => {
+                json!({ "addon": "files", "commands": ["list", "stat", "read_bytes", "write_bytes", "delete"] })
+            }
         };
 
         writeln!(stdout, "{}", response).unwrap();

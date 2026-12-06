@@ -1,0 +1,7 @@
+{
+  "name": "advanced_java",
+  "version": "1.0.0",
+  "author": "MFEP example",
+  "description": "Advanced Java module with a helper class and a local classpath.",
+  "entrypoint": "src/Main.java"
+}

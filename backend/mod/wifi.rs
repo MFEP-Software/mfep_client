@@ -1,4 +1,4 @@
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::io::{self, BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::Command;
@@ -64,7 +64,16 @@ fn wifi_status() -> Value {
     let (program, args): (&str, &[&str]) = if cfg!(windows) {
         ("netsh", &["wlan", "show", "interfaces"])
     } else {
-        ("nmcli", &["-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device", "status"])
+        (
+            "nmcli",
+            &[
+                "-t",
+                "-f",
+                "DEVICE,TYPE,STATE,CONNECTION",
+                "device",
+                "status",
+            ],
+        )
     };
 
     match Command::new(program).args(args).output() {

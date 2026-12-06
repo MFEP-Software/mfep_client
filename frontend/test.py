@@ -34,37 +34,38 @@ from PyQt6.QtCore import Qt, QTimer, QObject, QRunnable, QThreadPool, pyqtSignal
 
 DARK_STYLE = """
 QMainWindow, QWidget {
-    background-color: #12151c;
-    color: #e2e8f0;
+    background-color: #0b1120;
+    color: #dbe5f4;
     font-family: 'Segoe UI', sans-serif;
     font-size: 13px;
 }
+QLabel { color: #dbe5f4; }
 QTabWidget::pane {
-    border: 1px solid #2d3748;
-    background-color: #1a202c;
-    border-radius: 4px;
+    border: 1px solid #26344a;
+    background-color: #101827;
+    border-radius: 9px;
 }
 QTabBar::tab {
-    background-color: #12151c;
-    color: #a0aec0;
-    padding: 8px 16px;
-    border: 1px solid #2d3748;
+    background-color: #0b1120;
+    color: #8292aa;
+    padding: 10px 17px;
+    border: 1px solid #26344a;
     border-bottom: none;
-    border-top-left-radius: 4px;
-    border-top-right-radius: 4px;
+    border-top-left-radius: 8px;
+    border-top-right-radius: 8px;
 }
 QTabBar::tab:selected {
-    background-color: #1a202c;
-    color: #38bdf8;
+    background-color: #101827;
+    color: #67e8f9;
     font-weight: bold;
 }
 QGroupBox {
-    border: 1px solid #2d3748;
-    border-radius: 6px;
+    border: 1px solid #26344a;
+    border-radius: 10px;
     margin-top: 10px;
-    padding: 12px 8px 8px 8px;
+    padding: 14px 10px 10px 10px;
     font-weight: bold;
-    color: #38bdf8;
+    color: #67e8f9;
 }
 QGroupBox::title {
     subcontrol-origin: margin;
@@ -72,42 +73,50 @@ QGroupBox::title {
     padding: 0 5px;
 }
 QPushButton {
-    background-color: #2563eb;
+    background-color: #0e7490;
     color: white;
-    border: none;
-    padding: 6px 14px;
-    border-radius: 4px;
+    border: 1px solid #0891b2;
+    padding: 8px 15px;
+    border-radius: 7px;
     font-weight: bold;
 }
 QPushButton:hover {
-    background-color: #1d4ed8;
+    background-color: #155e75;
 }
+QPushButton:disabled { background-color: #26344a; color: #8292aa; border-color: #26344a; }
 QPushButton#danger {
-    background-color: #dc2626;
+    background-color: #991b1b;
+    border-color: #b91c1c;
 }
 QPushButton#danger:hover {
     background-color: #b91c1c;
 }
 QLineEdit, QTextEdit, QSpinBox, QDoubleSpinBox, QComboBox {
-    background-color: #0f172a;
-    color: #f8fafc;
-    border: 1px solid #334155;
-    border-radius: 4px;
-    padding: 5px;
+    background-color: #0a1220;
+    color: #edf4ff;
+    border: 1px solid #30415b;
+    border-radius: 7px;
+    padding: 7px;
 }
 QTableWidget {
-    background-color: #0f172a;
-    alternate-background-color: #111827;
-    gridline-color: #1e293b;
-    border: 1px solid #334155;
+    background-color: #0a1220;
+    alternate-background-color: #101a2b;
+    gridline-color: #1d2b40;
+    border: 1px solid #26344a;
+    border-radius: 8px;
+    selection-background-color: #164e63;
+    selection-color: #ecfeff;
 }
 QHeaderView::section {
-    background-color: #1e293b;
-    color: #94a3b8;
-    padding: 6px;
+    background-color: #172338;
+    color: #9fb3cc;
+    padding: 9px 7px;
     border: none;
     font-weight: bold;
 }
+QScrollBar:vertical { background: #101827; width: 10px; margin: 2px; }
+QScrollBar::handle:vertical { background: #30415b; min-height: 24px; border-radius: 5px; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
 """
 
 
@@ -227,6 +236,7 @@ class MfepMainWindow(QMainWindow):
         self.telemetry_inflight = False
         self.update_toast_shown_version = None
         self.update_toast = None
+        self.mod_catalog_inflight = False
 
         central = QWidget()
         self.setCentralWidget(central)
@@ -266,6 +276,7 @@ class MfepMainWindow(QMainWindow):
         main_layout.addWidget(self.tabs, 1)
 
         self.init_dashboard_tab()
+        self.init_mods_tab()
         self.init_wifi_tab()
         self.init_usb_tab()
         self.init_serial_tab()
@@ -363,6 +374,185 @@ class MfepMainWindow(QMainWindow):
         layout.addWidget(self.dash_console)
 
         self.tabs.addTab(tab, "Dashboard & Monitor")
+
+    def init_mods_tab(self):
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setSpacing(10)
+
+        title = QLabel("Mod Library")
+        title.setStyleSheet("font-size: 21px; font-weight: 700; color: #ecfeff;")
+        subtitle = QLabel("Inspect module metadata and dependencies, then enable or disable a mod.")
+        subtitle.setStyleSheet("color: #8fa3bd;")
+        layout.addWidget(title)
+        layout.addWidget(subtitle)
+
+        split = QHBoxLayout()
+        split.setSpacing(12)
+        self.mod_catalog_table = QTableWidget(0, 7)
+        self.mod_catalog_table.setHorizontalHeaderLabels(
+            ["Module", "Language", "Layout", "Version", "Size", "Toolchain", "State"]
+        )
+        self.mod_catalog_table.setAlternatingRowColors(True)
+        self.mod_catalog_table.setSelectionBehavior(
+            QTableWidget.SelectionBehavior.SelectRows
+        )
+        self.mod_catalog_table.setSelectionMode(
+            QTableWidget.SelectionMode.SingleSelection
+        )
+        self.mod_catalog_table.verticalHeader().setVisible(False)
+        self.mod_catalog_table.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.Stretch
+        )
+        self.mod_catalog_table.itemSelectionChanged.connect(self.show_mod_details)
+        split.addWidget(self.mod_catalog_table, 3)
+
+        inspector = QWidget()
+        inspector_layout = QVBoxLayout(inspector)
+        inspector_layout.setContentsMargins(0, 0, 0, 0)
+        inspector_layout.setSpacing(8)
+        inspector_title = QLabel("Module details")
+        inspector_title.setStyleSheet("font-size: 16px; font-weight: 700; color: #67e8f9;")
+        inspector_layout.addWidget(inspector_title)
+        self.mod_detail = QTextEdit()
+        self.mod_detail.setReadOnly(True)
+        self.mod_detail.setPlaceholderText("Select a mod to inspect its metadata and dependencies.")
+        inspector_layout.addWidget(self.mod_detail, 1)
+
+        actions = QHBoxLayout()
+        self.mod_toggle_btn = QPushButton("Disable mod")
+        self.mod_toggle_btn.setEnabled(False)
+        self.mod_toggle_btn.clicked.connect(self.toggle_selected_mod)
+        self.mod_refresh_btn = QPushButton("Refresh")
+        self.mod_refresh_btn.clicked.connect(self.refresh_mod_catalog)
+        actions.addWidget(self.mod_toggle_btn)
+        actions.addWidget(self.mod_refresh_btn)
+        inspector_layout.addLayout(actions)
+        split.addWidget(inspector, 2)
+        layout.addLayout(split, 1)
+
+        self.mod_catalog = {}
+        self.tabs.addTab(tab, "Mod Library")
+        self.refresh_mod_catalog()
+
+    def refresh_mod_catalog(self):
+        if self.mod_catalog_inflight:
+            return
+        self.mod_catalog_inflight = True
+        request = KernelRequest(self.kernel, "kernel_mod_catalog")
+        request.signals.finished.connect(self.apply_mod_catalog)
+        self.request_pool.start(request)
+
+    def apply_mod_catalog(self, response):
+        self.mod_catalog_inflight = False
+        if response.get("status") != "ok":
+            self.mod_detail.setPlainText(
+                response.get("data", {}).get("error", "Kernel is offline.")
+            )
+            return
+
+        old_name = None
+        selected = self.mod_catalog_table.selectedItems()
+        if selected:
+            old_name = selected[0].data(Qt.ItemDataRole.UserRole)
+        mods = response.get("data", {}).get("modules", [])
+        self.mod_catalog = {item.get("name", ""): item for item in mods}
+        self.mod_catalog_table.setRowCount(len(mods))
+        selected_row = None
+        for row, mod in enumerate(mods):
+            name = mod.get("name", "?")
+            version = mod.get("metadata", {}).get("version", "") or "—"
+            size = mod.get("size_bytes", 0)
+            size_text = "—" if mod.get("builtin") else (
+                f"{size / 1024:.1f} KB" if size >= 1024 else f"{size} B"
+            )
+            if mod.get("running"):
+                state = "Running"
+            elif mod.get("enabled"):
+                state = "Enabled"
+            else:
+                state = "Disabled"
+            toolchain = "Ready" if mod.get("toolchain_available") else "Missing"
+            values = [
+                name,
+                mod.get("language", "Unknown"),
+                mod.get("kind", "simple").title(),
+                str(version),
+                size_text,
+                toolchain,
+                state,
+            ]
+            for column, value in enumerate(values):
+                cell = QTableWidgetItem(value)
+                if column == 0:
+                    cell.setData(Qt.ItemDataRole.UserRole, name)
+                self.mod_catalog_table.setItem(row, column, cell)
+            if name == old_name:
+                selected_row = row
+        if selected_row is not None:
+            self.mod_catalog_table.selectRow(selected_row)
+        elif mods:
+            self.mod_catalog_table.selectRow(0)
+        else:
+            self.mod_detail.setPlainText("No simple or advanced mods were found.")
+
+    def show_mod_details(self):
+        selected = self.mod_catalog_table.selectedItems()
+        if not selected:
+            self.mod_toggle_btn.setEnabled(False)
+            return
+        name = selected[0].data(Qt.ItemDataRole.UserRole)
+        mod = self.mod_catalog.get(name, {})
+        is_builtin = mod.get("builtin", False)
+        self.mod_toggle_btn.setEnabled(not is_builtin)
+        if is_builtin:
+            self.mod_toggle_btn.setText("Built-in module")
+        else:
+            self.mod_toggle_btn.setText("Disable mod" if mod.get("enabled") else "Enable mod")
+        metadata = mod.get("metadata", {})
+        deps = mod.get("deps", {})
+        info = {
+            "name": name,
+            "language": mod.get("language"),
+            "layout": mod.get("kind"),
+            "state": "running" if mod.get("running") else (
+                "enabled" if mod.get("enabled") else "disabled"
+            ),
+            "toolchain_available": mod.get("toolchain_available", False),
+            "size_bytes": mod.get("size_bytes"),
+            "metadata": metadata,
+            "dependencies": deps,
+        }
+        if mod.get("error"):
+            info["inspection_error"] = mod["error"]
+        self.mod_detail.setPlainText(json.dumps(info, indent=2, ensure_ascii=False))
+
+    def toggle_selected_mod(self):
+        selected = self.mod_catalog_table.selectedItems()
+        if not selected:
+            return
+        name = selected[0].data(Qt.ItemDataRole.UserRole)
+        mod = self.mod_catalog.get(name)
+        if not mod:
+            return
+        self.mod_toggle_btn.setEnabled(False)
+        request = KernelRequest(
+            self.kernel,
+            "kernel_mod_toggle",
+            {"module": name, "enabled": not mod.get("enabled", False)},
+        )
+        request.signals.finished.connect(self.apply_mod_toggle)
+        self.request_pool.start(request)
+
+    def apply_mod_toggle(self, response):
+        self.dash_console.setPlainText(json.dumps(response, indent=2, ensure_ascii=False))
+        if response.get("status") != "ok":
+            self.mod_detail.setPlainText(
+                response.get("data", {}).get("error", "Could not change mod state.")
+            )
+        self.refresh_mod_catalog()
+        self.refresh_telemetry()
 
     def init_wifi_tab(self):
         tab = QWidget()
@@ -978,6 +1168,7 @@ class MfepMainWindow(QMainWindow):
                 6,
                 QTableWidgetItem(display_value(mod.get("bandwidth_limit_kbps"))),
             )
+        self.refresh_mod_catalog()
 
     def apply_mod_limits(self):
         payload = {

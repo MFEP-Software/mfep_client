@@ -1,0 +1,23 @@
+# Rust build output; keep Cargo.lock tracked for reproducible application builds.
+/target/
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Local editor preferences
+/.vscode/
+
+# Generated module binaries and build caches
+/backend/mod/bin/
+/backend/cache/*
+/backend/data/lib/
+/backend/data/mod_build/
+/examples/**/bin/
+/examples/**/obj/
+
+# Local runtime state and logs
+/backend/data/runtime-dependencies.json
+/backend/data/system_boot.log
+/backend/data/kernel_tcp.log
+/backend/data/application.log

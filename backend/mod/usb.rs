@@ -1,4 +1,4 @@
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::io::{self, BufRead, Write};
 use std::time::Duration;
 
@@ -43,27 +43,41 @@ fn main() {
             },
             "usb_transfer" => {
                 let vid = u16::from_str_radix(
-                    req["vid"].as_str().unwrap_or("0483").trim_start_matches("0x"),
+                    req["vid"]
+                        .as_str()
+                        .unwrap_or("0483")
+                        .trim_start_matches("0x"),
                     16,
                 )
                 .unwrap_or(0);
                 let pid = u16::from_str_radix(
-                    req["pid"].as_str().unwrap_or("3748").trim_start_matches("0x"),
+                    req["pid"]
+                        .as_str()
+                        .unwrap_or("3748")
+                        .trim_start_matches("0x"),
                     16,
                 )
                 .unwrap_or(0);
                 let ep = req["endpoint"].as_u64().unwrap_or(0x01) as u8;
                 let data: Vec<u8> = req["bytes"]
                     .as_array()
-                    .map(|a| a.iter().filter_map(|v| v.as_u64().map(|n| n as u8)).collect())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_u64().map(|n| n as u8))
+                            .collect()
+                    })
                     .unwrap_or_default();
 
                 match rusb::open_device_with_vid_pid(vid, pid) {
-                    Some(handle) => match handle.write_bulk(ep, &data, Duration::from_millis(500)) {
+                    Some(handle) => {
+                        match handle.write_bulk(ep, &data, Duration::from_millis(500)) {
                         Ok(written) => json!({ "status": "ok", "bytes_written": written }),
                         Err(e) => json!({ "error": e.to_string() }),
-                    },
-                    None => json!({ "error": format!("USB device {:04X}:{:04X} not found", vid, pid) }),
+                        }
+                    }
+                    None => {
+                        json!({ "error": format!("USB device {:04X}:{:04X} not found", vid, pid) })
+                    }
                 }
             }
             "swd_flash" => json!({

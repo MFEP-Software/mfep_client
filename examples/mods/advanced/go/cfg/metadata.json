@@ -1,0 +1,7 @@
+{
+  "name": "advanced_go",
+  "version": "1.0.0",
+  "author": "MFEP example",
+  "description": "Advanced Go module built from all source files in src/.",
+  "entrypoint": "src/main.go"
+}

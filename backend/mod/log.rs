@@ -1,6 +1,7 @@
-use serde_json::{json, Value};
+use serde_json::{Value, json};
+use std::env;
 use std::fs::{self, OpenOptions};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -55,7 +56,7 @@ pub fn handle(data_dir: &str, payload: &Value) -> Result<Value, String> {
             let file = match fs::File::open(&path) {
                 Ok(file) => file,
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    return Ok(json!({"entries": [], "path": path}))
+                    return Ok(json!({"entries": [], "path": path}));
                 }
                 Err(error) => return Err(io_error("read", &error)),
             };
@@ -103,6 +104,37 @@ pub fn handle(data_dir: &str, payload: &Value) -> Result<Value, String> {
         }
         _ => Err("Supported log commands: write, read, export, clear".to_string()),
     }
+}
+
+fn main() {
+    if let Err(error) = run() {
+        eprintln!("Log module stopped: {error}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let data_dir = env::var("MFEP_DATA_DIR").unwrap_or_else(|_| "backend/data".to_string());
+    let stdin = io::stdin();
+    let stdout = io::stdout();
+    let mut output = stdout.lock();
+
+    for line in stdin.lock().lines() {
+        let line = line?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let response = match serde_json::from_str::<Value>(&line) {
+            Ok(request) => match handle(&data_dir, &request) {
+                Ok(response) => response,
+                Err(error) => json!({ "error": error }),
+            },
+            Err(error) => json!({ "error": format!("Invalid JSON request: {error}") }),
+        };
+        writeln!(output, "{response}")?;
+        output.flush()?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

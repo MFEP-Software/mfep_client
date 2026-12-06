@@ -1,0 +1,14 @@
+{
+  "python": [
+    "requests"
+  ],
+  "javascript": [],
+  "ruby": [
+    "json"
+  ],
+  "c": [],
+  "cpp": [],
+  "go": [],
+  "java": [],
+  "rust": []
+}

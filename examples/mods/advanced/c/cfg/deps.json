@@ -1,0 +1,7 @@
+{
+  "native": {
+    "include": ["lib"],
+    "link": [],
+    "pkg_config": []
+  }
+}

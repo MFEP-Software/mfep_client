@@ -1,0 +1,7 @@
+{
+  "name": "advanced_javascript",
+  "version": "1.0.0",
+  "author": "MFEP example",
+  "description": "Advanced JavaScript module with a helper source file.",
+  "entrypoint": "src/main.js"
+}

@@ -1,12 +1,14 @@
 use reqwest::Client;
 use semver::Version;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::TcpStream;
 use tokio::process::Command;
 
 const MANIFEST_URL: &str =
@@ -56,6 +58,33 @@ fn asset_name() -> Result<&'static str, String> {
 
 fn current_version() -> Version {
     Version::parse(env!("CARGO_PKG_VERSION")).expect("Cargo package version must be valid")
+}
+
+fn application_executable() -> Result<PathBuf, String> {
+    if let Some(executable) = env::var_os("MFEP_MAIN_EXE") {
+        return Ok(PathBuf::from(executable));
+    }
+    env::current_exe()
+        .map_err(|error| format!("Could not locate the running executable: {}", error))
+}
+
+fn application_pid() -> Result<u32, String> {
+    match env::var("MFEP_MAIN_PID") {
+        Ok(pid) => pid
+            .parse()
+            .map_err(|error| format!("Invalid MFEP_MAIN_PID value: {}", error)),
+        Err(env::VarError::NotPresent) => Ok(std::process::id()),
+        Err(error) => Err(format!("Could not read MFEP_MAIN_PID: {}", error)),
+    }
+}
+
+fn application_args() -> Result<Vec<String>, String> {
+    match env::var("MFEP_MAIN_ARGS") {
+        Ok(args) => serde_json::from_str(&args)
+            .map_err(|error| format!("Invalid MFEP_MAIN_ARGS value: {}", error)),
+        Err(env::VarError::NotPresent) => Ok(env::args().skip(1).collect()),
+        Err(error) => Err(format!("Could not read MFEP_MAIN_ARGS: {}", error)),
+    }
 }
 
 async fn client() -> Result<Client, String> {
@@ -255,8 +284,7 @@ async fn install() -> Result<Value, String> {
         return Err("The downloaded update failed SHA-256 verification".to_string());
     }
 
-    let executable = env::current_exe()
-        .map_err(|error| format!("Could not locate the running executable: {}", error))?;
+    let executable = application_executable()?;
     let staged = staged_path(&executable)?;
     let temporary = staged.with_extension("download");
     tokio::fs::write(&temporary, &bytes)
@@ -289,14 +317,13 @@ fn staged_path(executable: &Path) -> Result<PathBuf, String> {
 }
 
 async fn schedule_restart() -> Result<Value, String> {
-    let executable = env::current_exe()
-        .map_err(|error| format!("Could not locate the running executable: {}", error))?;
+    let executable = application_executable()?;
     let staged = staged_path(&executable)?;
     if !staged.is_file() {
         return Err("No staged update found. Download an update before restarting.".to_string());
     }
-    let parent_pid = std::process::id();
-    let restart_args = env::args().skip(1).collect::<Vec<_>>();
+    let parent_pid = application_pid()?;
+    let restart_args = application_args()?;
 
     #[cfg(windows)]
     {
@@ -402,6 +429,84 @@ pub async fn handle(payload: &Value) -> Result<Value, String> {
         "restart" => schedule_restart().await,
         _ => Err("Supported update commands: version, check, install, restart".to_string()),
     }
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
+    if let Err(error) = run_module().await {
+        eprintln!("Update module stopped: {error}");
+        std::process::exit(1);
+    }
+}
+
+async fn run_module() -> Result<(), Box<dyn std::error::Error>> {
+    let stdin = tokio::io::stdin();
+    let mut lines = BufReader::new(stdin).lines();
+    let mut stdout = tokio::io::stdout();
+
+    while let Some(line) = lines.next_line().await? {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let parsed = serde_json::from_str::<Value>(&line);
+        let restart_requested = parsed
+            .as_ref()
+            .is_ok_and(|request| request["cmd"].as_str() == Some("restart"));
+        let result = match parsed {
+            Ok(request) => handle(&request).await,
+            Err(error) => Err(format!("Invalid JSON request: {error}")),
+        };
+        let should_shutdown = restart_requested && result.is_ok();
+        let response = match result {
+            Ok(response) => response,
+            Err(error) => json!({ "error": error }),
+        };
+        stdout.write_all(format!("{response}\n").as_bytes()).await?;
+        stdout.flush().await?;
+
+        if should_shutdown {
+            if let Err(error) = request_kernel_shutdown().await {
+                eprintln!("Could not shut down MFEP for update restart: {error}");
+            }
+            break;
+        }
+    }
+    Ok(())
+}
+
+async fn request_kernel_shutdown() -> Result<(), String> {
+    let host = env::var("KERNEL_TCP_HOST")
+        .map_err(|error| format!("Could not read KERNEL_TCP_HOST: {}", error))?;
+    let port = env::var("KERNEL_TCP_PORT")
+        .map_err(|error| format!("Could not read KERNEL_TCP_PORT: {}", error))?
+        .parse::<u16>()
+        .map_err(|error| format!("Invalid KERNEL_TCP_PORT: {}", error))?;
+    let mut stream = TcpStream::connect((host.as_str(), port))
+        .await
+        .map_err(|error| format!("Could not connect to MFEP kernel: {}", error))?;
+    let request = json!({ "action": "kernel_shutdown", "payload": {} });
+    stream
+        .write_all(format!("{request}\n").as_bytes())
+        .await
+        .map_err(|error| format!("Could not request MFEP shutdown: {}", error))?;
+    stream
+        .flush()
+        .await
+        .map_err(|error| format!("Could not flush MFEP shutdown request: {}", error))?;
+    let mut response = String::new();
+    BufReader::new(stream)
+        .read_line(&mut response)
+        .await
+        .map_err(|error| format!("Could not read MFEP shutdown response: {}", error))?;
+    let response: Value = serde_json::from_str(&response)
+        .map_err(|error| format!("MFEP returned an invalid shutdown response: {}", error))?;
+    if response["status"] != "ok" {
+        return Err(response["data"]["error"]
+            .as_str()
+            .unwrap_or("MFEP rejected the shutdown request")
+            .to_string());
+    }
+    Ok(())
 }
 
 #[cfg(test)]

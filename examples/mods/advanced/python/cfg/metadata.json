@@ -1,0 +1,7 @@
+{
+  "name": "advanced_python",
+  "version": "1.0.0",
+  "author": "MFEP example",
+  "description": "Advanced Python module with a helper source file.",
+  "entrypoint": "src/main.py"
+}

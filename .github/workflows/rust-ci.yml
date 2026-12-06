@@ -11,6 +11,9 @@ permissions:
 jobs:
   rust:
     runs-on: ubuntu-latest
+    concurrency:
+      group: rust-ci-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
       - name: Install native dependencies
@@ -18,7 +21,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes libusb-1.0-0-dev libudev-dev libssl-dev pkg-config
       - uses: dtolnay/rust-toolchain@stable
-      - name: Test
-        run: cargo test
-      - name: Build
-        run: cargo build
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: mfep
+      - name: Test every target
+        run: cargo test --all-targets
+      - name: Build every default target
+        run: cargo build --all-targets --release
+      - name: Check optional built-in modules
+        run: cargo check --all-targets --features cache-addon,log-addon,update-addon

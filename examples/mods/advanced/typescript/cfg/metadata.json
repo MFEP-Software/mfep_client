@@ -1,0 +1,7 @@
+{
+  "name": "advanced_typescript",
+  "version": "1.0.0",
+  "author": "MFEP example",
+  "description": "Advanced TypeScript module compiled before launch.",
+  "entrypoint": "src/main.ts"
+}

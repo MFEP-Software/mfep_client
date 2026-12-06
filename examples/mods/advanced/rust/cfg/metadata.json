@@ -1,0 +1,7 @@
+{
+  "name": "advanced_rust",
+  "version": "1.0.0",
+  "author": "MFEP example",
+  "description": "Advanced Rust module with helper modules and generated Cargo deps.",
+  "entrypoint": "src/main.rs"
+}

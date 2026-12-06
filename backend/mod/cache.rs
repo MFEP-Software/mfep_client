@@ -1,15 +1,50 @@
-use serde_json::{json, Value};
+use serde_json::{Value, json};
+use std::env;
 use std::fs;
-use std::io::ErrorKind;
-use std::path::Path;
+use std::io::{self, BufRead, ErrorKind, Write};
+use std::path::{Path, PathBuf};
 
 pub fn handle(cache_dir: &Path, payload: &Value) -> Result<Value, String> {
     match payload["cmd"].as_str() {
+        Some("__health__") => Ok(json!({"status": "ready", "module": "cache"})),
         Some("clear") => clear(cache_dir),
         Some("stats") => stats(cache_dir),
         Some(command) => Err(format!("Unsupported cache command: {command}")),
         None => Err("Cache request requires a string `cmd` (clear or stats)".to_string()),
     }
+}
+
+fn main() {
+    if let Err(error) = run() {
+        eprintln!("Cache module stopped: {error}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let cache_dir = env::var_os("MFEP_CACHE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("backend/cache"));
+    let stdin = io::stdin();
+    let stdout = io::stdout();
+    let mut output = stdout.lock();
+
+    for line in stdin.lock().lines() {
+        let line = line?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let response = match serde_json::from_str::<Value>(&line) {
+            Ok(request) => match handle(&cache_dir, &request) {
+                Ok(response) => response,
+                Err(error) => json!({ "error": error }),
+            },
+            Err(error) => json!({ "error": format!("Invalid JSON request: {error}") }),
+        };
+        writeln!(output, "{response}")?;
+        output.flush()?;
+    }
+    Ok(())
 }
 
 fn stats(cache_dir: &Path) -> Result<Value, String> {

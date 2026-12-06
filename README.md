@@ -8,6 +8,8 @@
 [![Forks](https://img.shields.io/github/forks/MFEP-Software/mfep_client?style=for-the-badge)](https://github.com/MFEP-Software/mfep_client/forks)
 [![Issues](https://img.shields.io/github/issues/MFEP-Software/mfep_client?style=for-the-badge)](https://github.com/MFEP-Software/mfep_client/issues)
 [![Latest release](https://img.shields.io/github/v/release/MFEP-Software/mfep_client?style=for-the-badge)](https://github.com/MFEP-Software/mfep_client/releases)
+[![Module CI](https://img.shields.io/github/actions/workflow/status/MFEP-Software/mfep_client/module-ci.yml?branch=main&style=for-the-badge&label=module%20CI)](https://github.com/MFEP-Software/mfep_client/actions/workflows/module-ci.yml)
+[![Rust CI](https://img.shields.io/github/actions/workflow/status/MFEP-Software/mfep_client/rust-ci.yml?branch=main&style=for-the-badge&label=Rust%20CI)](https://github.com/MFEP-Software/mfep_client/actions/workflows/rust-ci.yml)
 [![Language graph update](https://img.shields.io/github/actions/workflow/status/MFEP-Software/mfep_client/language-graph.yml?branch=main&style=for-the-badge&label=language%20graph)](https://github.com/MFEP-Software/mfep_client/actions/workflows/language-graph.yml)
 
 [![Top language](https://img.shields.io/github/languages/top/MFEP-Software/mfep_client)](https://github.com/MFEP-Software/mfep_client/graphs/languages)
@@ -28,10 +30,9 @@
 <summary>Language Data</summary>
 
 The graph is regenerated on pushes to `main` and weekly from GitHub's detected
-source-code byte counts. It lists every supported module language plus Rust,
-which is used by the kernel. A `0.00%` share means GitHub currently detects no
-source bytes for that language in the repository; it does not mean the module
-language is unsupported. See the [live GitHub language graph](https://github.com/MFEP-Software/mfep_client/graphs/languages).
+source-code byte counts. It reports repository source languages, not module
+runtime support; see the table below for supported module languages. See the
+[live GitHub language graph](https://github.com/MFEP-Software/mfep_client/graphs/languages).
 
 <!-- LANGUAGE-SHARE:START -->
 _Automatically generated from GitHub language statistics. The percentages are based on source bytes._
@@ -65,13 +66,16 @@ pie showData
 ## Contents
 
 - [Project source-language share](#project-source-language-share)
-  - [Request flow](#request-flow)
-  - [Update flow](#update-flow)
 - [Overview](#overview)
+- [Architecture and startup](#architecture-and-startup)
 - [Capabilities](#capabilities)
 - [Supported module languages](#supported-module-languages)
 - [Build and run](#build-and-run)
 - [Write your own module](#write-your-own-module)
+  - [Advanced project layout](#advanced-project-layout)
+  - [Per-module dependencies](#per-module-dependencies)
+  - [Disable a module](#disable-a-module)
+  - [Language examples](#language-examples)
 - [Kernel requests](#kernel-requests)
 - [Configuration and built-ins](#configuration-and-built-ins)
 - [Releases and updates](#releases-and-updates)
@@ -80,37 +84,118 @@ pie showData
 
 ## Overview
 
-MFEP is a modular vehicle-system project. It makes building vehicle easy do to its very modular architecture in Hardware and Software.
+MFEP is a modular vehicle systems client. Its Rust kernel runs built-in
+features and independently developed modules as supervised subprocesses.
+
+## Architecture and startup
+
+Each module runs as its own subprocess. The kernel checks the installed toolchains,
+resolves dependencies, compiles changed sources into the application data cache,
+starts the process, and verifies its JSON-line health response.
+
+~~~mermaid
+flowchart LR
+    UI[PyQt dashboard] -->|TCP JSON lines| K[Rust kernel]
+    K --> CFG[Config and module catalog]
+    K --> BUILD[Build cache]
+    K -->|stdin / stdout| PY[Python]
+    K -->|stdin / stdout| JS[JavaScript and TypeScript]
+    K -->|stdin / stdout| JVM[Java]
+    K -->|stdin / stdout| C[ C and C++ ]
+    K -->|stdin / stdout| GO[Go]
+    K -->|stdin / stdout| RB[Ruby]
+    K -->|stdin / stdout| RS[Rust]
+~~~
+
+~~~mermaid
+flowchart TD
+    A[Client startup] --> B[Check all runtimes and compilers]
+    B --> C{Toolchain missing?}
+    C -->|yes| D[Install locally with Mise or npm]
+    C -->|no| E[Reuse installed toolchain]
+    D --> F[Install declared packages]
+    E --> F
+    F --> G[Read mods and skip .disabled entries]
+    G --> H{Compiled source changed?}
+    H -->|yes| I[Compile and update fingerprint]
+    H -->|no| J[Reuse cached build]
+    I --> K[Launch supervised subprocess]
+    J --> K
+    K --> L[Send health request]
+    L --> M[Mark ready or report module error]
+~~~
+
+The [Module CI workflow](.github/workflows/module-ci.yml) builds and runs both
+example layouts for each language. Open the sections below for the on-disk
+format, dependency rules, and examples.
+
+| Capability | Simple file | Advanced project |
+| --- | :---: | :---: |
+| Automatic toolchain check | ✓ | ✓ |
+| Build cache for compiled languages | ✓ | ✓ |
+| Multiple source files | — | ✓ |
+| Metadata and per-mod dependencies | — | ✓ |
+| Dashboard enable/disable | ✓ | ✓ |
+| Supervised subprocess and health check | ✓ | ✓ |
 
 ## Capabilities
 
 - Standard modules include Wi-Fi, USB, serial devices, files, connectors,
   network diagnostics, and cache cleanup.
-- custom module support in 11 programming languages
+- custom module support in 8 programming language types
 - Windows and Linux x86_64 support
 
 ## Supported module languages
 
-MFEP recognizes 11 language types across 10 toolchain families (C and C++ share
-Clang). The corresponding runtime or compiler is checked at startup. Existing
-tools on `PATH` are reused; missing toolchains for module languages are
-installed locally without administrator permissions.
+MFEP recognizes 8 language types across 7 toolchain families (C and C++ share
+Clang, and JavaScript and TypeScript share Node.js). At startup MFEP configures the runtime project in
+[`backend/mod/runtime`](./backend/mod/runtime), checks all supported runtimes,
+and runs a small compile-and-run smoke test for every language type. Existing
+tools on `PATH` are reused; missing toolchains are installed locally under the
+data directory's `lib/` folder without administrator permissions.
 
 | Language | Source extensions | Runtime or compiler |
 | --- | --- | --- |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/python/python-original.svg" width="20" height="20" alt="Python"> Python | `.py` | `python` on Windows, `python3` on Linux |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/javascript/javascript-original.svg" width="20" height="20" alt="JavaScript"> JavaScript | `.js`, `.mjs`, `.cjs` | Node.js |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/javascript/javascript-original.svg" width="20" height="20" alt="JavaScript"> JavaScript / TypeScript | `.js`, `.mjs`, `.cjs`, `.ts`, `.tsx` | Node.js; TypeScript compiler installed locally |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/java/java-original.svg" width="20" height="20" alt="Java"> Java | `.java` | JDK 11+ (`java` and `javac`) |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/go/go-original.svg" width="20" height="20" alt="Go"> Go | `.go` | Go toolchain |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/c/c-original.svg" width="20" height="20" alt="C"> C | `.c` | GCC or Clang |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/cplusplus/cplusplus-original.svg" width="20" height="20" alt="C++"> C++ | `.cc`, `.cpp`, `.cxx` | G++ or Clang++ |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/csharp/csharp-original.svg" width="20" height="20" alt="C#"> C# | `.cs` | .NET 8 SDK |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/ruby/ruby-original.svg" width="20" height="20" alt="Ruby"> Ruby | `.rb` | Ruby |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/lua/lua-original.svg" width="20" height="20" alt="Lua"> Lua | `.lua` | Lua |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/haskell/haskell-original.svg" width="20" height="20" alt="Haskell"> Haskell | `.hs` | GHC (`ghc`) |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/rust/rust-original.svg" width="20" height="20" alt="Rust"> Rust | `.rs` | Rust toolchain (`rustc`; Cargo for modules with `Cargo.toml`) |
+| Haskell | `.hs` | GHC 9.6 |
+| C# | `.cs` | .NET SDK 8 |
 
-MFEP builds compiled modules on first load and installs missing toolchains on demand.
+MFEP builds compiled modules on first load. The runtime project's
+[`mise.toml`](./backend/mod/runtime/mise.toml) configures the managed toolchain
+versions, and its smoke fixtures cover all supported languages.
+When Node.js is present but `tsc` is missing, MFEP installs TypeScript 5.9.3
+under the application data directory before checking toolchain readiness.
+
+Third-party packages are configured separately in
+[`backend/mod/runtime/dependencies.json`](./backend/mod/runtime/dependencies.json);
+`mise.toml` is for runtimes and tools, not language-library packages. For
+example, the first startup copies this template into the application data
+directory as `runtime-dependencies.json`. Edit that active copy to add or
+remove packages; MFEP preserves it on later startups:
+
+```json
+{
+  "python": ["requests==2.32.3"],
+  "javascript": ["lodash@4.17.21"],
+  "ruby": ["colorize:1.1.0"]
+}
+```
+
+MFEP installs configured Python packages with pip, JavaScript packages with
+npm, and Ruby gems with RubyGems into the application data directory's `lib/`
+folder, and exposes those paths to module subprocesses. Rust modules use their
+`Cargo.toml` and Go modules use `go.mod`. Other languages use project-local
+libraries as described below. Package installs are cached until the configured
+package list changes. Pin versions when reproducible installs are important.
+The desktop client also provisions PyQt6 when needed; headless mode does not
+install GUI-only dependencies.
 
 <div align="left">
 
@@ -118,7 +203,7 @@ MFEP builds compiled modules on first load and installs missing toolchains on de
 
 ### Requirements
 
-- Windows or Linux operating system (Macos will not get support)
+- Windows or Linux (macOS is not currently supported)
 - Rust toolchain to build MFEP
 - Internet access on first run when a required runtime or compiler is missing
 
@@ -151,38 +236,201 @@ JSON response per line to standard output. The TCP server also listens on
 
 The kernel launches each module as a subprocess and communicates through its
 standard input and standard output. You can write modules in all the Languages listed above [Supported module languages](#supported-module-languages)
+Each module name gets its own long-lived process, so multiple modules written
+in the same language run independently at the same time. MFEP provisions the
+language runtimes at startup, builds compiled modules on first load, and
+reuses unchanged builds.
 
 ### 1. Create a source file
 
 Simple modules can still be a single supported source file in `backend/mod/`,
 for example `backend/mod/hello.py`. The filename without its extension is the
-module name.
+module name. Simple TypeScript files (`.ts` and `.tsx`) are compiled to
+JavaScript and then started with Node.js.
 
-For a larger module, use a directory whose name is the module name. Put its
-entry file directly in `src/`, named after the directory or `main`, and keep
-helper source files in `src/`. Other files such as device descriptions can live
-in folders such as `data/`:
+### Advanced project layout
+
+For a larger module, use a directory named after the module. Put source files
+under `src/`, local headers and libraries under `lib/`, and module settings
+under `cfg/`. The entry file can be set with `metadata.json`; otherwise use
+`main`, the module name, or the only source file in `src/`.
 
 ```text
-backend/mod/usb/
-  data/
-    data.json
+mods/example_mod/
   src/
-    mod.go
-    mod_data.go
+    main.c
+    data.c
+  lib/
+    protocol.h
+  cfg/
+    deps.json
+    metadata.json
 ```
 
-The kernel loads this as the `mod` module, builds or launches the entry file
-with the other source files for that language, and starts it with the module
-directory as its working directory. For example, the Go module can read
-`data/data.json` using that relative path. A folder with multiple source files
-must have an entry file named after the folder or `main`; with just one source
-file in `src/`, that file is used as the entry.
+~~~mermaid
+flowchart TD
+    M[example_mod/] --> S[src/]
+    M --> L[lib/]
+    M --> C[cfg/]
+    S --> A[main source and helpers]
+    L --> H[headers, archives, and shared libraries]
+    C --> D[deps.json]
+    C --> I[metadata.json]
+~~~
+
+The kernel launches a module from its project folder. C and C++ sources under
+`src/` are compiled together. Headers in `lib/` and the older `include/`
+folder are added to the include path; local static and shared libraries in
+`lib/` are linked and fingerprinted for caching. Java modules compile all
+source files in `src/`; Go builds the Go files there; Rust can use Cargo.
+Python, JavaScript, TypeScript, and Ruby keep their helper files beside the
+entry point under `src/`.
+
+```text
+mods/calculator/
+  cfg/
+    deps.json
+    metadata.json
+  lib/
+    calculator.hh
+    libmath.a
+  src/
+    main.cpp
+    helpers.cpp
+```
 
 For a separately installed build, modules can also be placed in a `mods/`
 directory next to the executable. Do not give two modules the same name,
 including a source file and a directory module with the same name. The names
-`cache`, `log`, and `update` are reserved for built-in actions.
+`cache`, `log`, and `update` are reserved for the corresponding optional add-ons.
+
+### Per-module dependencies
+
+An Advanced mod can describe packages and native libraries in
+`cfg/deps.json`. Python packages, npm packages, and Ruby gems are installed
+into the application data directory. Go packages are resolved with `go get`
+against a staged copy of the module and its `go.mod` (MFEP creates a staged
+manifest when needed). Rust crate entries are merged into a generated build
+copy of `Cargo.toml`; Java uses local JARs listed in its classpath. Native
+include directories and library names are resolved relative to the mod folder.
+
+```json
+{
+  "packages": {
+    "python": ["requests==2.32.3"],
+    "javascript": ["lodash@4.17.21"],
+    "ruby": ["colorize:1.1.0"],
+    "go": ["github.com/google/uuid@v1.6.0"],
+    "rust": {"serde": "1.0", "serde_json": "1.0"}
+  },
+  "native": {
+    "include": ["lib"],
+    "link": ["m"],
+    "pkg_config": []
+  },
+  "java": {
+    "classpath": ["lib/example.jar"]
+  }
+}
+```
+
+Package installs are fingerprinted and reused until the dependency list
+changes. Native headers, libraries, metadata, and dependency configuration also
+invalidate the compiled module cache when edited. Keep secrets out of
+`deps.json`; it is copied with the module.
+
+The optional `cfg/metadata.json` file provides the name, version, author,
+description, and entrypoint. The Mod Library tab in `frontend/test.py` reads
+this metadata and the dependency list from the kernel catalog.
+
+```json
+{
+  "name": "example_mod",
+  "version": "1.0.0",
+  "author": "Ada",
+  "description": "A small example module.",
+  "entrypoint": "src/main.c"
+}
+```
+
+### Disable a module
+
+Select a module in the dashboard's Mod Library and choose **Disable mod**.
+The kernel stops a running process and marks the source as disabled by appending
+`.disabled`: `hello.py` becomes `hello.py.disabled`, or `example_mod/`
+becomes `example_mod.disabled/`. The kernel ignores marked entries at startup.
+Enabling removes the suffix and reloads the module.
+
+### Language examples
+
+The checked-in examples implement the JSON-line health response. Each section
+links the single-file and Advanced project version so you can open the source.
+
+<details>
+<summary>Python</summary>
+
+[Simple](examples/mods/simple/python.py) · [Advanced](examples/mods/advanced/python/src/main.py)
+</details>
+
+<details>
+<summary>JavaScript</summary>
+
+[Simple](examples/mods/simple/javascript.js) · [Advanced](examples/mods/advanced/javascript/src/main.js)
+</details>
+
+<details>
+<summary>TypeScript</summary>
+
+[Simple](examples/mods/simple/typescript.ts) · [Advanced](examples/mods/advanced/typescript/src/main.ts)
+</details>
+
+<details>
+<summary>Java</summary>
+
+[Simple](examples/mods/simple/simple_java.java) · [Advanced](examples/mods/advanced/java/src/Main.java)
+</details>
+
+<details>
+<summary>Go</summary>
+
+[Simple](examples/mods/simple/simple_go.go) · [Advanced](examples/mods/advanced/go/src/main.go)
+</details>
+
+<details>
+<summary>C</summary>
+
+[Simple](examples/mods/simple/simple_c.c) · [Advanced](examples/mods/advanced/c/src/main.c) · [Local header](examples/mods/advanced/c/lib/protocol.h)
+</details>
+
+<details>
+<summary>C++</summary>
+
+[Simple](examples/mods/simple/simple_cpp.cpp) · [Advanced](examples/mods/advanced/cpp/src/main.cpp) · [Local header](examples/mods/advanced/cpp/lib/protocol.hh)
+</details>
+
+<details>
+<summary>Ruby</summary>
+
+[Simple](examples/mods/simple/ruby.rb) · [Advanced](examples/mods/advanced/ruby/src/main.rb)
+</details>
+
+<details>
+<summary>Haskell</summary>
+
+[Simple](examples/mods/simple/simple_haskell.hs) � [Advanced](examples/mods/advanced/haskell/src/main.hs)
+</details>
+
+<details>
+<summary>C#</summary>
+
+[Simple](examples/mods/simple/simple_csharp.cs) � [Advanced](examples/mods/advanced/csharp/src/main.cs)
+</details>
+
+<details>
+<summary>Rust</summary>
+
+[Simple](examples/mods/simple/simple_rust.rs) · [Advanced](examples/mods/advanced/rust/src/main.rs)
+</details>
 
 ### 2. Implement the JSON line protocol
 
@@ -232,17 +480,24 @@ The same protocol applies in every supported language:
 Do not print banners, debug text, or compiler output to standard output; any
 extra output can be mistaken for a protocol response. Return errors as JSON
 objects. The kernel does not forward module standard-error output, so do not
-rely on it for diagnostics.
+rely on it for diagnostics. Flush standard output after each response; for C,
+call `fflush(stdout)`, and for C++ use `std::endl` or `std::flush`.
 
 ### 3. Install the required runtime
 
-MFEP checks the runtimes and compilers needed by the discovered modules at
-startup. If a toolchain is missing, it installs it under the data directory's
-`lib/` folder using Mise, or GHCup for Haskell. Lua provisioning also installs
-Mise's `make` prerequisite. The first setup needs an internet connection.
-MFEP automatically compiles Go, Java, C, C++, C#, Haskell, and Rust modules on
+MFEP checks every supported runtime and compiler at startup, even when there is
+not yet a module written in that language. Missing toolchains are installed
+under the data directory's `lib/` folder using the runtime project in
+`backend/mod/runtime` and Mise. After setup, MFEP compiles and runs the
+runtime project's smoke fixtures for all 8 language types; a missing or
+non-working runtime is reported as a toolchain setup error instead of being
+silently treated as ready. The first setup needs an internet connection and can
+take several minutes because it provisions all supported languages.
+MFEP automatically compiles Go, Java, C, C++, Rust, and TypeScript modules on
 first load, then reuses cached builds until their inputs change. Python,
-JavaScript, Ruby, and Lua modules are started directly by their runtimes.
+JavaScript, and Ruby modules are started directly by their runtimes.
+The desktop UI launches the bundled `frontend/test.py` client using a Python
+interpreter that can import PyQt6.
 
 ### 4. Build and verify
 
@@ -302,8 +557,7 @@ kernel client, send:
 
 Other modules can send the same kernel request over TCP using the
 `KERNEL_TCP_HOST` and `KERNEL_TCP_PORT` environment variables provided to each
-module. Cache requests are handled without waiting for another module request
-to finish.
+module.
 
 ## Configuration and built-ins
 
@@ -316,6 +570,19 @@ variable. Other useful environment variables are `MOD_NAME`, `MFEP_CACHE_DIR`,
 
 Application logs are stored in `application.log` under the data directory.
 The `log` action supports `write`, `read`, `export`, and `clear`.
+
+The `cache`, `log`, and `update` handlers are standalone Rust module binaries,
+not part of the kernel binary. Build selected add-ons before the kernel to
+package them. Requests use the normal module process dispatch and resource
+policy:
+
+```powershell
+cargo build --release --features cache-addon,log-addon,update-addon --bin cache --bin log --bin update
+cargo build --release --features cache-addon,log-addon,update-addon --bin mfep_sys
+```
+
+The kernel embeds only add-ons enabled by the corresponding Cargo features.
+Omitted add-ons are not loaded, and requests to them return an explicit error.
 
 The `update` action checks the project's GitHub version and release assets. When
 a compatible release is available, the updater verifies its SHA-256 checksum,
@@ -337,7 +604,4 @@ Never include credentials, tokens, or other secrets.
 
 ## License
 
-This Projekt is licensed under CC-BY-NC-ND 4.0
-
-## Disclaimed
-This Readme is partly Ai - Generated
+This project is licensed under CC-BY-NC-ND 4.0.

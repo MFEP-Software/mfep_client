@@ -10,20 +10,7 @@ fn is_supported_source(path: &Path) -> bool {
             .unwrap_or_default()
             .to_ascii_lowercase()
             .as_str(),
-        "py" | "js"
-            | "mjs"
-            | "cjs"
-            | "java"
-            | "go"
-            | "c"
-            | "cc"
-            | "cpp"
-            | "cxx"
-            | "cs"
-            | "rb"
-            | "lua"
-            | "hs"
-            | "rs"
+        "py" | "js" | "mjs" | "cjs" | "java" | "go" | "c" | "cc" | "cpp" | "cxx" | "rb" | "rs"
     )
 }
 
@@ -50,6 +37,10 @@ fn is_builtin_rust_module(path: &Path) -> bool {
             })
 }
 
+fn optional_addon_enabled(name: &str) -> bool {
+    env::var_os(format!("CARGO_FEATURE_{}_ADDON", name.to_ascii_uppercase())).is_some()
+}
+
 fn collect_module_files(directory: &Path, files: &mut Vec<std::path::PathBuf>) {
     println!("cargo:rerun-if-changed={}", directory.display());
     let Ok(entries) = fs::read_dir(directory) else {
@@ -67,7 +58,10 @@ fn collect_module_files(directory: &Path, files: &mut Vec<std::path::PathBuf>) {
             continue;
         }
         if file_type.is_dir() {
-            if matches!(entry.file_name().to_str(), Some(".git" | "target")) {
+            if matches!(
+                entry.file_name().to_str(),
+                Some(".git" | "target" | "obj" | ".vs")
+            ) {
                 continue;
             }
             collect_module_files(&path, files);
@@ -103,7 +97,20 @@ fn main() {
     let target_profile_dir = Path::new(&out_dir).ancestors().nth(3).unwrap();
     let ext = if cfg!(windows) { ".exe" } else { "" };
 
-    for addon in ["wifi", "usb", "serial", "files", "connector", "net_diag"] {
+    for addon in [
+        "wifi",
+        "usb",
+        "serial",
+        "files",
+        "connector",
+        "net_diag",
+        "cache",
+        "log",
+        "update",
+    ] {
+        if matches!(addon, "cache" | "log" | "update") && !optional_addon_enabled(addon) {
+            continue;
+        }
         let bin_name = format!("{}{}", addon, ext);
         let built = target_profile_dir.join(&bin_name);
         println!("cargo:rerun-if-changed={}", built.display());
@@ -141,6 +148,15 @@ fn main() {
             if !path.is_file() {
                 continue;
             }
+            if path
+                .file_stem()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| {
+                    matches!(name, "cache" | "log" | "update") && !optional_addon_enabled(name)
+                })
+            {
+                continue;
+            }
             let file_ext = path.extension().and_then(|ext| ext.to_str()).unwrap_or("");
             if (cfg!(windows) && file_ext == "exe")
                 || (!cfg!(windows) && file_ext.is_empty())
@@ -161,9 +177,11 @@ fn main() {
             if is_builtin_rust_module(&path) {
                 continue;
             }
-            if path.is_file() && is_supported_source(&path) {
+            if path.is_file() {
+                if is_supported_source(&path) {
                 if let Some(file_name) = path.file_name().and_then(|name| name.to_str()) {
                     write_embedded_file(&mut f, file_name, &path);
+                }
                 }
                 continue;
             }
@@ -194,5 +212,17 @@ fn main() {
             }
         }
     }
+
+    let runtime_dir = mod_dir.join("runtime");
+    let mut runtime_files = Vec::new();
+    collect_module_files(&runtime_dir, &mut runtime_files);
+    runtime_files.sort();
+    for file in runtime_files {
+        if let Ok(relative) = file.strip_prefix(&mod_dir) {
+            let name = relative.to_string_lossy().replace('\\', "/");
+            write_embedded_file(&mut f, &name, &file);
+        }
+    }
+
     writeln!(f, "];").unwrap();
 }

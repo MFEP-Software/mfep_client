@@ -1,11 +1,5 @@
 mod kernel;
-#[path = "../../mod/cache.rs"]
-mod cache;
-#[path = "../../mod/log.rs"]
-mod log;
 mod modules;
-#[path = "../../mod/update.rs"]
-mod update;
 
 include!(concat!(env!("OUT_DIR"), "/embedded_bundle.rs"));
 
@@ -19,6 +13,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::io::{self, AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
+use tokio::process::Command as TokioCommand;
 use tokio::sync::Mutex;
 
 fn io_error(error: &std::io::Error) -> String {
@@ -36,7 +31,7 @@ struct SystemBootInfo {
     arch: String,
     py_cmd: String,
     pip_cmd: String,
-    required_libs: Vec<String>,
+    required_libs: Vec<(&'static str, &'static str)>,
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -97,7 +92,7 @@ async fn main() {
     }
 
     let toolchains_ok =
-        match modules::prepare_toolchains(&mod_dir.to_string_lossy(), &data_dir, true).await {
+        match modules::prepare_toolchains(&mod_dir.to_string_lossy(), &data_dir).await {
             Ok(entries) => {
                 boot_logs.extend(entries);
                 true
@@ -107,7 +102,7 @@ async fn main() {
                 false
             }
         };
-    let libs_ok = verify_and_install_libs(&boot_info, &data_dir, &mut boot_logs);
+    let libs_ok = verify_and_install_libs(&boot_info, &data_dir, !is_headless, &mut boot_logs);
 
     let mut kernel = Kernel::new(
         &mod_dir.to_string_lossy(),
@@ -142,7 +137,6 @@ async fn main() {
     let k_tcp = Arc::clone(&shared_kernel);
     let tcp_bind_clone = bind_addr.clone();
     let tcp_log_dir = data_dir.clone();
-    let tcp_cache_dir = cache_dir.clone();
     tokio::spawn(async move {
         match TcpListener::bind(&tcp_bind_clone).await {
             Ok(listener) => {
@@ -152,7 +146,6 @@ async fn main() {
                 );
                 while let Ok((socket, _)) = listener.accept().await {
                     let k_conn = Arc::clone(&k_tcp);
-                    let cache_dir = tcp_cache_dir.clone();
                     tokio::spawn(async move {
                         let (reader, mut writer) = socket.into_split();
                         let mut lines = BufReader::new(reader).lines();
@@ -160,35 +153,48 @@ async fn main() {
                             if line.trim().is_empty() {
                                 continue;
                             }
-                            let (resp, _) = dispatch_line(&k_conn, &line, &cache_dir).await;
+                            let (resp, exit) = dispatch_line(&k_conn, &line).await;
                             let out = format!("{}\n", serde_json::to_string(&resp).unwrap());
                             if writer.write_all(out.as_bytes()).await.is_err() {
                                 break;
+                            }
+                            if exit {
+                                let _ = writer.flush().await;
+                                std::process::exit(0);
                             }
                         }
                     });
                 }
             }
             Err(error) => {
-                let message = format!(
-                    "BIND FAILED {}: {}\n",
-                    tcp_bind_clone,
-                    io_error(&error),
-                );
-                let _ = fs::write(
-                    Path::new(&tcp_log_dir).join("kernel_tcp.log"),
-                    &message,
-                );
+                let message = format!("BIND FAILED {}: {}\n", tcp_bind_clone, io_error(&error),);
+                let _ = fs::write(Path::new(&tcp_log_dir).join("kernel_tcp.log"), &message);
             }
         }
     });
 
     if !is_headless {
         if let Some(frontend_code) = EMBEDDED_FRONTEND {
-            let frontend_file = runtime_dir.join("client.py");
-            let _ = fs::write(&frontend_file, frontend_code);
-
-            let mut py_child = Command::new(&boot_info.py_cmd)
+            let frontend_file = frontend_script_path(&runtime_dir);
+            let frontend_python = match resolve_frontend_python(&boot_info.py_cmd) {
+                Ok(python) => Some(python),
+                Err(error) => {
+                    append_system_log_entry(
+                        &data_dir,
+                        &format!("FRONTEND PYTHON ERROR: {}", error),
+                    );
+                    None
+                }
+            };
+            if let Some(frontend_python) = frontend_python {
+                if let Err(error) = fs::write(&frontend_file, frontend_code) {
+                    append_system_log_entry(
+                        &data_dir,
+                        &format!("FRONTEND START ERROR: {}", io_error(&error)),
+                    );
+                } else {
+                    let mut py_child = TokioCommand::new(frontend_python);
+                    py_child
                 .arg(&frontend_file)
                 .env("KERNEL_TCP_HOST", &kernel_host)
                 .env("KERNEL_TCP_PORT", kernel_port.to_string())
@@ -199,14 +205,32 @@ async fn main() {
                 .env("TARGET_OS", &boot_info.os)
                 .stdin(Stdio::inherit())
                 .stdout(Stdio::inherit())
-                .stderr(Stdio::inherit())
-                .spawn()
-                .expect("Failed to launch Python client");
+                        .stderr(Stdio::inherit());
 
-            shared_kernel.lock().await.ui_pid = Some(py_child.id());
-            let _ = py_child.wait();
-            let mut k = shared_kernel.lock().await;
-            k.module_manager.shutdown_all().await;
+                    match py_child.spawn() {
+                        Ok(mut child) => {
+                            shared_kernel.lock().await.ui_pid = child.id();
+                            match wait_for_frontend(&mut child).await {
+                                Ok(status) if status.success() => {}
+                                Ok(status) => append_system_log_entry(
+                                    &data_dir,
+                                    &format!("FRONTEND EXITED WITH STATUS: {}", status),
+                                ),
+                                Err(error) => append_system_log_entry(
+                                    &data_dir,
+                                    &format!("FRONTEND WAIT ERROR: {}", io_error(&error)),
+                                ),
+                            }
+                            let mut kernel = shared_kernel.lock().await;
+                            kernel.module_manager.shutdown_all().await;
+                        }
+                        Err(error) => append_system_log_entry(
+                            &data_dir,
+                            &format!("FRONTEND START ERROR: {}", io_error(&error)),
+                        ),
+                    }
+                }
+            }
         }
     } else {
         let stdin = BufReader::new(io::stdin());
@@ -216,7 +240,7 @@ async fn main() {
             if line.trim().is_empty() {
                 continue;
             }
-            let (resp, exit) = dispatch_line(&shared_kernel, &line, &cache_dir).await;
+            let (resp, exit) = dispatch_line(&shared_kernel, &line).await;
             let out = format!("{}\n", serde_json::to_string(&resp).unwrap());
             let _ = stdout.write_all(out.as_bytes()).await;
             let _ = stdout.flush().await;
@@ -236,7 +260,7 @@ fn detect_system_environment() -> SystemBootInfo {
             arch: env::consts::ARCH.to_string(),
             py_cmd: "python".to_string(),
             pip_cmd: "pip".to_string(),
-            required_libs: vec!["requests".to_string()],
+            required_libs: vec![("requests", "requests"), ("PyQt6.QtWidgets", "PyQt6")],
         }
     } else {
         SystemBootInfo {
@@ -244,12 +268,17 @@ fn detect_system_environment() -> SystemBootInfo {
             arch: env::consts::ARCH.to_string(),
             py_cmd: "python3".to_string(),
             pip_cmd: "pip3".to_string(),
-            required_libs: vec!["requests".to_string()],
+            required_libs: vec![("requests", "requests"), ("PyQt6.QtWidgets", "PyQt6")],
         }
     }
 }
 
-fn verify_and_install_libs(info: &SystemBootInfo, data_dir: &str, logs: &mut Vec<String>) -> bool {
+fn verify_and_install_libs(
+    info: &SystemBootInfo,
+    data_dir: &str,
+    include_frontend_dependencies: bool,
+    logs: &mut Vec<String>,
+) -> bool {
     let python_site_packages = Path::new(data_dir)
         .join("lib")
         .join("python")
@@ -263,9 +292,10 @@ fn verify_and_install_libs(info: &SystemBootInfo, data_dir: &str, logs: &mut Vec
     }
 
     let current_pythonpath = env::var_os("PYTHONPATH").unwrap_or_default();
-    let pythonpath = match env::join_paths(
-        std::iter::once(python_site_packages.clone()).chain(env::split_paths(&current_pythonpath)),
-    ) {
+    let pythonpath =
+        match env::join_paths(std::iter::once(python_site_packages.clone()).chain(
+            env::split_paths(&current_pythonpath).filter(|path| path != &python_site_packages),
+        )) {
         Ok(path) => path,
         Err(error) => {
             logs.push(format!(
@@ -275,7 +305,7 @@ fn verify_and_install_libs(info: &SystemBootInfo, data_dir: &str, logs: &mut Vec
             return false;
         }
     };
-    env::set_var("PYTHONPATH", pythonpath);
+    modules::set_startup_env_var("PYTHONPATH", pythonpath);
 
     if !Command::new(&info.py_cmd)
         .arg("--version")
@@ -287,19 +317,22 @@ fn verify_and_install_libs(info: &SystemBootInfo, data_dir: &str, logs: &mut Vec
     }
 
     let mut all_ok = true;
-    for lib in &info.required_libs {
+    for (import_name, package_name) in &info.required_libs {
+        if !include_frontend_dependencies && *package_name == "PyQt6" {
+            continue;
+        }
         let check = Command::new(&info.py_cmd)
-            .args(["-c", &format!("import {}", lib)])
+            .args(["-c", &format!("import {}", import_name)])
             .output();
 
         match check {
             Ok(out) if out.status.success() => {
-                logs.push(format!("LIB CHECK [{}]: already installed", lib));
+                logs.push(format!("LIB CHECK [{}]: already installed", import_name));
             }
             _ => {
                 logs.push(format!(
                     "LIB INSTALL [{}]: installing locally via {}",
-                    lib, info.pip_cmd
+                    import_name, info.pip_cmd
                 ));
                 let install = Command::new(&info.py_cmd)
                     .args([
@@ -310,20 +343,24 @@ fn verify_and_install_libs(info: &SystemBootInfo, data_dir: &str, logs: &mut Vec
                         "--target",
                     ])
                     .arg(&python_site_packages)
-                    .arg(lib)
+                    .arg(package_name)
                     .output();
 
                 match install {
                     Ok(res) if res.status.success() => {
-                        logs.push(format!("LIB INSTALL [{}]: success", lib));
+                        logs.push(format!("LIB INSTALL [{}]: success", import_name));
                     }
                     Ok(res) => {
                         let err = String::from_utf8_lossy(&res.stderr);
-                        logs.push(format!("LIB INSTALL [{}]: failed ({})", lib, err.trim()));
+                        logs.push(format!(
+                            "LIB INSTALL [{}]: failed ({})",
+                            import_name,
+                            err.trim()
+                        ));
                         all_ok = false;
                     }
                     Err(e) => {
-                        logs.push(format!("LIB INSTALL [{}]: error ({})", lib, e));
+                        logs.push(format!("LIB INSTALL [{}]: error ({})", import_name, e));
                         all_ok = false;
                     }
                 }
@@ -333,6 +370,42 @@ fn verify_and_install_libs(info: &SystemBootInfo, data_dir: &str, logs: &mut Vec
     all_ok
 }
 
+fn resolve_frontend_python(python_cmd: &str) -> Result<PathBuf, String> {
+    let output = Command::new(python_cmd)
+        .args([
+            "-c",
+            "import sys; from PyQt6.QtWidgets import QApplication; print(sys.executable)",
+        ])
+        .output()
+        .map_err(|error| format!("Could not start Python UI runtime: {}", io_error(&error)))?;
+    if !output.status.success() {
+        return Err(format!(
+            "Python UI runtime could not import PyQt6: {}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    let executable = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let executable = PathBuf::from(executable);
+    if !executable.is_absolute() || !executable.is_file() {
+        return Err(format!(
+            "Python UI runtime returned an invalid executable path: {}",
+            executable.display()
+        ));
+    }
+    Ok(executable)
+}
+
+async fn wait_for_frontend(
+    child: &mut tokio::process::Child,
+) -> std::io::Result<std::process::ExitStatus> {
+    child.wait().await
+}
+
+fn frontend_script_path(runtime_dir: &Path) -> PathBuf {
+    runtime_dir.join("test.py")
+}
+
 fn write_system_log(data_dir: &str, entries: &[String]) {
     let log_path = Path::new(data_dir).join("system_boot.log");
     if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(log_path) {
@@ -340,6 +413,13 @@ fn write_system_log(data_dir: &str, entries: &[String]) {
             let _ = writeln!(file, "{}", line);
         }
         let _ = writeln!(file, "----------------------------------------");
+    }
+}
+
+fn append_system_log_entry(data_dir: &str, entry: &str) {
+    let log_path = Path::new(data_dir).join("system_boot.log");
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(log_path) {
+        let _ = writeln!(file, "{}", entry);
     }
 }
 
@@ -355,7 +435,10 @@ fn copy_module_directory(source: &Path, destination: &Path) -> std::io::Result<(
             continue;
         }
         if file_type.is_dir() {
-            if matches!(entry.file_name().to_str(), Some(".git" | "target")) {
+            if matches!(
+                entry.file_name().to_str(),
+                Some(".git" | "target" | "obj" | ".vs")
+            ) {
                 continue;
             }
             copy_module_directory(&source_path, &destination_path)?;
@@ -392,39 +475,30 @@ fn copy_external_modules(destination: &Path) -> Result<(), String> {
         }
         visited.push(root.clone());
         let entries = fs::read_dir(&root)
-            .map_err(|error| {
-                format!(
-                    "Could not read module directory: {}",
-                    io_error(&error)
-                )
-            })?
+            .map_err(|error| format!("Could not read module directory: {}", io_error(&error)))?
             .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| {
-                format!("Could not read module entry: {}", io_error(&error))
-            })?;
+            .map_err(|error| format!("Could not read module entry: {}", io_error(&error)))?;
         for entry in entries {
             let source = entry.path();
             if source.is_file() {
-                let Some(extension) = source.extension().and_then(|ext| ext.to_str()) else {
+                let file_name = source
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or_default();
+                let original_name = file_name.strip_suffix(".disabled").unwrap_or(file_name);
+                let original_path = Path::new(original_name);
+                let Some(extension) = original_path.extension().and_then(|ext| ext.to_str()) else {
                     continue;
                 };
                 if extension.eq_ignore_ascii_case("rs")
-                    && source
+                    && original_path
                         .file_stem()
                         .and_then(|name| name.to_str())
                         .is_some_and(|name| {
                             matches!(
                                 name,
-                                "wifi"
-                                    | "usb"
-                                    | "serial"
-                                    | "files"
-                                    | "connector"
-                                    | "net_diag"
-                                    | "cache"
-                                    | "log"
-                                    | "update"
-                            )
+                                "wifi" | "usb" | "serial" | "files" | "connector" | "net_diag"
+                            ) || modules::is_reserved_builtin_module(name)
                         })
                 {
                     continue;
@@ -466,6 +540,9 @@ fn copy_external_modules(destination: &Path) -> Result<(), String> {
             }
         }
     }
+    let roots = env::join_paths(&visited)
+        .map_err(|error| format!("Could not prepare module source paths: {}", error))?;
+    modules::set_startup_env_var("MFEP_MOD_SOURCE_DIRS", roots);
     Ok(())
 }
 
@@ -513,33 +590,8 @@ fn resolve_storage_paths() -> (String, String, String) {
     )
 }
 
-async fn dispatch_line(
-    kernel: &Arc<Mutex<Kernel>>,
-    line: &str,
-    cache_dir: &str,
-) -> (KernelResponse, bool) {
+async fn dispatch_line(kernel: &Arc<Mutex<Kernel>>, line: &str) -> (KernelResponse, bool) {
     match serde_json::from_str::<KernelRequest>(line) {
-        Ok(req) if req.action == "cache" => {
-            let result = crate::cache::handle(Path::new(cache_dir), &req.payload);
-            match result {
-                Ok(data) => (
-                    KernelResponse {
-                        status: "ok".into(),
-                        source: "addon:cache".into(),
-                        data,
-                    },
-                    false,
-                ),
-                Err(error) => (
-                    KernelResponse {
-                        status: "error".into(),
-                        source: "addon:cache".into(),
-                        data: serde_json::json!({ "error": error }),
-                    },
-                    false,
-                ),
-            }
-        }
         Ok(req) => {
             let mut k = kernel.lock().await;
             k.handle_request(req).await
@@ -557,14 +609,75 @@ async fn dispatch_line(
 
 #[cfg(test)]
 mod tests {
-    use super::{copy_module_directory, dispatch_line};
-    use crate::kernel::Kernel;
-    use serde_json::json;
+    use super::{
+        copy_module_directory, detect_system_environment, frontend_script_path,
+        resolve_frontend_python, wait_for_frontend,
+    };
+    use crate::EMBEDDED_FRONTEND;
     use std::fs;
-    use std::sync::Arc;
-    use std::time::{SystemTime, UNIX_EPOCH};
-    use tokio::sync::Mutex;
-    use tokio::time::{timeout, Duration};
+    use std::path::Path;
+    use std::process::Command;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::process::Command as TokioCommand;
+
+    #[test]
+    fn resolves_frontend_python_with_qt_to_an_absolute_path() {
+        let info = detect_system_environment();
+        if !Command::new(&info.py_cmd)
+            .args(["-c", "import PyQt6.QtWidgets"])
+            .output()
+            .is_ok_and(|output| output.status.success())
+        {
+            eprintln!("Skipping GUI Python resolution test because PyQt6 is not installed");
+            return;
+        }
+
+        assert!(resolve_frontend_python(&info.py_cmd).unwrap().is_absolute());
+    }
+
+    #[test]
+    fn desktop_client_launches_the_embedded_test_py_frontend() {
+        assert_eq!(
+            frontend_script_path(Path::new("runtime"))
+                .file_name()
+                .unwrap(),
+            "test.py"
+        );
+        assert!(
+            EMBEDDED_FRONTEND.is_some_and(|source| source.contains("QApplication")),
+            "the frontend bundle should contain the Qt client source"
+        );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn waiting_for_frontend_keeps_kernel_tcp_tasks_responsive() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            socket.write_all(b"ready").await.unwrap();
+        });
+
+        let info = detect_system_environment();
+        let mut child = TokioCommand::new(info.py_cmd)
+            .args(["-c", "import time; time.sleep(0.5)"])
+            .spawn()
+            .unwrap();
+        let frontend_wait = tokio::spawn(async move { wait_for_frontend(&mut child).await });
+
+        let mut client = tokio::time::timeout(
+            std::time::Duration::from_millis(250),
+            tokio::net::TcpStream::connect(address),
+        )
+        .await
+        .expect("kernel TCP listener must run while the UI process is alive")
+        .unwrap();
+        let mut response = [0; 5];
+        client.read_exact(&mut response).await.unwrap();
+        assert_eq!(&response, b"ready");
+        server.await.unwrap();
+        assert!(frontend_wait.await.unwrap().unwrap().success());
+    }
 
     #[test]
     fn copies_nested_module_sources_and_data() {
@@ -586,47 +699,6 @@ mod tests {
             fs::read_to_string(destination.join("data").join("0x0.json")).unwrap(),
             "{}"
         );
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[tokio::test]
-    async fn cache_action_can_be_called_while_a_module_request_holds_the_kernel_lock() {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "mfep-cache-dispatch-test-{}-{nonce}",
-            std::process::id()
-        ));
-        let cache_dir = root.join("cache");
-        fs::create_dir_all(cache_dir.join("nested")).unwrap();
-        fs::write(cache_dir.join("nested").join("item.tmp"), b"cache").unwrap();
-
-        let kernel = Kernel::new(
-            "",
-            cache_dir.to_str().unwrap(),
-            root.to_str().unwrap(),
-            root.join("config.json").to_str().unwrap(),
-            "test",
-        );
-        let kernel = Arc::new(Mutex::new(kernel));
-        let guard = kernel.lock().await;
-        let request = json!({"action":"cache","payload":{"cmd":"clear"}}).to_string();
-        let response = timeout(
-            Duration::from_secs(2),
-            dispatch_line(&kernel, &request, cache_dir.to_str().unwrap()),
-        )
-        .await
-        .expect("cache action waited on the kernel lock");
-        drop(guard);
-
-        let (response, exit) = response;
-        assert!(!exit);
-        assert_eq!(response.status, "ok");
-        assert_eq!(response.data["entries_removed"], 1);
-        assert_eq!(fs::read_dir(&cache_dir).unwrap().count(), 0);
-
         fs::remove_dir_all(root).unwrap();
     }
 }

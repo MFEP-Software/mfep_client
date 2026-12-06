@@ -1,0 +1,7 @@
+{
+  "name": "advanced_c",
+  "version": "1.0.0",
+  "author": "MFEP example",
+  "description": "Advanced C module using a local header in lib/.",
+  "entrypoint": "src/main.c"
+}

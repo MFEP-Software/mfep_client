@@ -1,0 +1,10 @@
+[tools]
+python = "3.13"
+node = "22"
+java = "21"
+go = "1.25"
+clang = "18"
+ruby = "3.4"
+rust = "stable"
+ghc = "9.6.7"
+dotnet = "8.0"

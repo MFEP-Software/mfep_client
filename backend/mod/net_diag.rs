@@ -1,4 +1,4 @@
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::io::{self, BufRead, Write};
 use std::net::{TcpStream, ToSocketAddrs};
@@ -16,7 +16,12 @@ fn main() {
         let cmd = req["cmd"].as_str().unwrap_or("scan");
 
         if cmd == "__health__" {
-            writeln!(stdout, "{}", json!({ "mod": "net_diag", "status": "ready" })).unwrap();
+            writeln!(
+                stdout,
+                "{}",
+                json!({ "mod": "net_diag", "status": "ready" })
+            )
+            .unwrap();
             stdout.flush().unwrap();
             continue;
         }
@@ -42,7 +47,11 @@ fn main() {
         let host = req["host"].as_str().unwrap_or("127.0.0.1");
         let ports: Vec<u16> = req["ports"]
             .as_array()
-            .map(|a| a.iter().filter_map(|v| v.as_u64().map(|p| p as u16)).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_u64().map(|p| p as u16))
+                    .collect()
+            })
             .unwrap_or_else(|| vec![502, 503, 504, 505, 506, 507, 19090]);
 
         let mut open = vec![];

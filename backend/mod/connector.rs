@@ -1,4 +1,4 @@
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::io::{self, BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -15,7 +15,12 @@ fn main() {
         let cmd = req["cmd"].as_str().unwrap_or("ping");
 
         if cmd == "__health__" {
-            writeln!(stdout, "{}", json!({ "mod": "connector", "status": "ready" })).unwrap();
+            writeln!(
+                stdout,
+                "{}",
+                json!({ "mod": "connector", "status": "ready" })
+            )
+            .unwrap();
             stdout.flush().unwrap();
             continue;
         }
@@ -44,7 +49,9 @@ fn main() {
                     Err(e) => json!({ "error": e }),
                 }
             }
-            _ => json!({ "addon": "connector", "commands": ["status", "ping", "heartbeat", "forward"] }),
+            _ => {
+                json!({ "addon": "connector", "commands": ["status", "ping", "heartbeat", "forward"] })
+            }
         };
 
         writeln!(stdout, "{}", response).unwrap();
