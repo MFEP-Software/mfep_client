@@ -112,6 +112,25 @@ def build_and_run(lang, module, entry, advanced, work):
         exe = bin_path(out)
         call(["rustc", "--edition=2021", entry, "-o", exe], cwd=module)
         cmd = [exe]
+    elif lang == "haskell":
+        exe = bin_path(out)
+        srcs = sorted(source_dir.glob("*.hs"))
+        call(["ghc", "-outputdir", out / "obj", "-i" + str(module / "lib"), "-o", exe, *srcs])
+        cmd = [exe]
+    elif lang == "csharp":
+        project = module / "advanced_csharp.csproj" if advanced else out / "simple.csproj"
+        if not advanced:
+            shutil.copy2(entry, out / entry.name)
+            project.write_text(
+                '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>'
+                '<OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework>'
+                '</PropertyGroup></Project>',
+                encoding="utf-8",
+            )
+        output = out / "bin"
+        call(["dotnet", "build", project, "-c", "Release", "-o", output])
+        dll = "advanced_csharp.dll" if advanced else "simple.dll"
+        cmd = ["dotnet", output / dll]
     else:
         raise ValueError(f"Unsupported language: {lang}")
 

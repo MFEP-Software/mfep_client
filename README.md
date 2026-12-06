@@ -39,17 +39,17 @@ _Automatically generated from GitHub language statistics. The percentages are ba
 
 | Language | Source bytes | Share | Distribution |
 | --- | ---: | ---: | --- |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/rust/rust-original.svg" width="20" height="20" alt="Rust"> Rust | 133,599 | 77.01% | `███████████████████████████████████████░░░░░░░░░░░` |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/python/python-original.svg" width="20" height="20" alt="Python"> Python | 39,893 | 22.99% | `███████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/c/c-original.svg" width="20" height="20" alt="C"> C | 0 | 0.00% | `░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/csharp/csharp-original.svg" width="20" height="20" alt="C#"> C# | 0 | 0.00% | `░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/cplusplus/cplusplus-original.svg" width="20" height="20" alt="C++"> C++ | 0 | 0.00% | `░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/go/go-original.svg" width="20" height="20" alt="Go"> Go | 0 | 0.00% | `░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/haskell/haskell-original.svg" width="20" height="20" alt="Haskell"> Haskell | 0 | 0.00% | `░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/java/java-original.svg" width="20" height="20" alt="Java"> Java | 0 | 0.00% | `░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/javascript/javascript-original.svg" width="20" height="20" alt="JavaScript"> JavaScript | 0 | 0.00% | `░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/lua/lua-original.svg" width="20" height="20" alt="Lua"> Lua | 0 | 0.00% | `░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/ruby/ruby-original.svg" width="20" height="20" alt="Ruby"> Ruby | 0 | 0.00% | `░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/rust/rust-original.svg" width="20" height="20" alt="Rust"> Rust | 133,599 | 77.01% | `##################......` |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/python/python-original.svg" width="20" height="20" alt="Python"> Python | 39,893 | 22.99% | `######..................` |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/c/c-original.svg" width="20" height="20" alt="C"> C | 0 | 0.00% | `........................` |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/csharp/csharp-original.svg" width="20" height="20" alt="C#"> C# | 0 | 0.00% | `........................` |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/cplusplus/cplusplus-original.svg" width="20" height="20" alt="C++"> C++ | 0 | 0.00% | `........................` |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/go/go-original.svg" width="20" height="20" alt="Go"> Go | 0 | 0.00% | `........................` |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/haskell/haskell-original.svg" width="20" height="20" alt="Haskell"> Haskell | 0 | 0.00% | `........................` |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/java/java-original.svg" width="20" height="20" alt="Java"> Java | 0 | 0.00% | `........................` |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/javascript/javascript-original.svg" width="20" height="20" alt="JavaScript"> JavaScript | 0 | 0.00% | `........................` |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/lua/lua-original.svg" width="20" height="20" alt="Lua"> Lua | 0 | 0.00% | `........................` |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/ruby/ruby-original.svg" width="20" height="20" alt="Ruby"> Ruby | 0 | 0.00% | `........................` |
 
 ```mermaid
 pie showData
@@ -95,16 +95,21 @@ starts the process, and verifies its JSON-line health response.
 
 ~~~mermaid
 flowchart LR
-    UI[PyQt dashboard] -->|TCP JSON lines| K[Rust kernel]
-    K --> CFG[Config and module catalog]
-    K --> BUILD[Build cache]
-    K -->|stdin / stdout| PY[Python]
-    K -->|stdin / stdout| JS[JavaScript and TypeScript]
-    K -->|stdin / stdout| JVM[Java]
-    K -->|stdin / stdout| C[ C and C++ ]
-    K -->|stdin / stdout| GO[Go]
-    K -->|stdin / stdout| RB[Ruby]
-    K -->|stdin / stdout| RS[Rust]
+    UI[PyQt dashboard] -->|TCP JSON| K[Rust kernel]
+    K --> CFG[Config and catalog]
+    K --> CACHE[Build cache]
+    K --> MODS[Supervised module processes]
+    MODS --> LANGS[Python · JS/TS · Java · Go · C/C++ · Ruby · Rust · Haskell · C#]
+~~~
+
+~~~mermaid
+flowchart LR
+    A[Startup] --> B[Check toolchains]
+    B --> C[Install missing tools]
+    C --> D[Resolve dependencies]
+    D --> E[Build or reuse cache]
+    E --> F[Launch subprocess]
+    F --> G[Health check]
 ~~~
 
 ~~~mermaid
@@ -131,12 +136,12 @@ format, dependency rules, and examples.
 
 | Capability | Simple file | Advanced project |
 | --- | :---: | :---: |
-| Automatic toolchain check | ✓ | ✓ |
-| Build cache for compiled languages | ✓ | ✓ |
-| Multiple source files | — | ✓ |
-| Metadata and per-mod dependencies | — | ✓ |
-| Dashboard enable/disable | ✓ | ✓ |
-| Supervised subprocess and health check | ✓ | ✓ |
+| Automatic toolchain check | Yes | Yes |
+| Build cache for compiled languages | Yes | Yes |
+| Multiple source files | No | Yes |
+| Metadata and per-mod dependencies | No | Yes |
+| Dashboard enable/disable | Yes | Yes |
+| Supervised subprocess and health check | Yes | Yes |
 
 ## Capabilities
 
@@ -147,7 +152,7 @@ format, dependency rules, and examples.
 
 ## Supported module languages
 
-MFEP recognizes 8 language types across 7 toolchain families (C and C++ share
+MFEP recognizes 11 language types across 9 toolchain families (C and C++ share
 Clang, and JavaScript and TypeScript share Node.js). At startup MFEP configures the runtime project in
 [`backend/mod/runtime`](./backend/mod/runtime), checks all supported runtimes,
 and runs a small compile-and-run smoke test for every language type. Existing
@@ -164,8 +169,8 @@ data directory's `lib/` folder without administrator permissions.
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/cplusplus/cplusplus-original.svg" width="20" height="20" alt="C++"> C++ | `.cc`, `.cpp`, `.cxx` | G++ or Clang++ |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/ruby/ruby-original.svg" width="20" height="20" alt="Ruby"> Ruby | `.rb` | Ruby |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/rust/rust-original.svg" width="20" height="20" alt="Rust"> Rust | `.rs` | Rust toolchain (`rustc`; Cargo for modules with `Cargo.toml`) |
-| Haskell | `.hs` | GHC 9.6 |
-| C# | `.cs` | .NET SDK 8 |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/haskell/haskell-original.svg" width="20" height="20" alt="Haskell"> Haskell | `.hs` | GHC 9.6 |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/csharp/csharp-original.svg" width="20" height="20" alt="C#"> C# | `.cs` | .NET SDK 8 |
 
 MFEP builds compiled modules on first load. The runtime project's
 [`mise.toml`](./backend/mod/runtime/mise.toml) configures the managed toolchain
@@ -417,13 +422,13 @@ links the single-file and Advanced project version so you can open the source.
 <details>
 <summary>Haskell</summary>
 
-[Simple](examples/mods/simple/simple_haskell.hs) � [Advanced](examples/mods/advanced/haskell/src/main.hs)
+[Simple](examples/mods/simple/simple_haskell.hs) · [Advanced](examples/mods/advanced/haskell/src/main.hs)
 </details>
 
 <details>
 <summary>C#</summary>
 
-[Simple](examples/mods/simple/simple_csharp.cs) � [Advanced](examples/mods/advanced/csharp/src/main.cs)
+[Simple](examples/mods/simple/simple_csharp.cs) · [Advanced](examples/mods/advanced/csharp/src/main.cs)
 </details>
 
 <details>

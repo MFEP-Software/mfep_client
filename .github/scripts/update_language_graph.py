@@ -22,7 +22,7 @@ LANGUAGE_ICONS = {
 DEVICON_BASE = "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons"
 START_MARKER = "<!-- LANGUAGE-SHARE:START -->"
 END_MARKER = "<!-- LANGUAGE-SHARE:END -->"
-BAR_WIDTH = 50
+BAR_WIDTH = 24
 
 
 def fetch_language_bytes() -> dict[str, int]:
@@ -84,7 +84,7 @@ def render_language_graph(language_bytes: dict[str, int]) -> str:
         filled = round(share * BAR_WIDTH / 100)
         if byte_count and filled == 0:
             filled = 1
-        bar = "█" * filled + "░" * (BAR_WIDTH - filled)
+        bar = "#" * filled + "." * (BAR_WIDTH - filled)
         icon_path = LANGUAGE_ICONS.get(language)
         if icon_path:
             icon = (
@@ -111,7 +111,11 @@ def render_language_graph(language_bytes: dict[str, int]) -> str:
 def update_readme(graph: str) -> None:
     repository_root = Path(__file__).resolve().parents[2]
     readme_path = repository_root / "README.md"
-    readme = readme_path.read_text(encoding="utf-8")
+    raw = readme_path.read_bytes()
+    try:
+        readme = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        readme = raw.decode("cp1252")
     marker_pattern = re.compile(
         re.escape(START_MARKER) + r".*?" + re.escape(END_MARKER),
         re.DOTALL,
@@ -121,7 +125,7 @@ def update_readme(graph: str) -> None:
     if replacements != 1:
         raise RuntimeError("Expected exactly one language graph marker pair in README.md")
     if updated_readme != readme:
-        readme_path.write_text(updated_readme, encoding="utf-8")
+        readme_path.write_text(updated_readme, encoding="utf-8", newline="")
 
 
 if __name__ == "__main__":

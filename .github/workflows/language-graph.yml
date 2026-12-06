@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
   update-language-graph:
@@ -24,14 +25,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python .github/scripts/update_language_graph.py
-      - name: Commit graph update
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add README.md
-          if git diff --cached --quiet; then
-            echo "Language graph is already up to date."
-            exit 0
-          fi
-          git commit -m "docs: refresh README language graph"
-          git push
+      - name: Open or update language graph PR
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ github.token }}
+          commit-message: "docs: refresh README language graph"
+          title: "docs: refresh README language graph"
+          body: "Automated refresh of the README language share from GitHub repository statistics."
+          branch: automation/readme-language-graph
+          delete-branch: true
