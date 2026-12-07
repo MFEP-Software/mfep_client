@@ -40,9 +40,9 @@ _Repository source-code languages by detected bytes. GitHub language statistics 
 
 | Language | Source bytes | Share |
 | --- | ---: | ---: |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/rust/rust-original.svg" width="20" height="20" alt="Rust"> Rust | 275,239 | 83.14% |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/python/python-original.svg" width="20" height="20" alt="Python"> Python | 47,900 | 14.47% |
-| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/go/go-original.svg" width="20" height="20" alt="Go"> Go | 7,545 | 2.28% |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/rust/rust-original.svg" width="20" height="20" alt="Rust"> Rust | 276,571 | 83.21% |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/python/python-original.svg" width="20" height="20" alt="Python"> Python | 47,900 | 14.41% |
+| <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/go/go-original.svg" width="20" height="20" alt="Go"> Go | 7,545 | 2.27% |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/java/java-original.svg" width="20" height="20" alt="Java"> Java | 120 | 0.04% |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/cplusplus/cplusplus-original.svg" width="20" height="20" alt="C++"> C++ | 88 | 0.03% |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/c/c-original.svg" width="20" height="20" alt="C"> C | 82 | 0.02% |
@@ -54,9 +54,9 @@ _Repository source-code languages by detected bytes. GitHub language statistics 
 %%{init: {"theme":"base","themeVariables":{"pie1": "#dea584", "pie2": "#3572a5", "pie3": "#00add8", "pie4": "#94a3b8", "darkMode": true, "background": "#0b1220", "textColor": "#e2e8f0", "pieTitleTextColor": "#f8fafc", "pieSectionTextColor": "#0f172a", "pieLegendTextColor": "#e2e8f0", "pieStrokeColor": "#0b1220", "pieStrokeWidth": "2px"}}}%%
 pie
     title "Repository language share"
-    "Rust (83.1%)" : 83.14
-    "Python (14.5%)" : 14.47
-    "Go (2.3%)" : 2.28
+    "Rust (83.2%)" : 83.21
+    "Python (14.4%)" : 14.41
+    "Go (2.3%)" : 2.27
     "Other languages (0.1%)" : 0.11
 ```
 <!-- LANGUAGE-SHARE:END -->
